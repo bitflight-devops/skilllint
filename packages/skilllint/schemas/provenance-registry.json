@@ -133,6 +133,7 @@
         "PostToolUseFailure",
         "PreCompact",
         "PreModelSwitch",
+        "PreSkillShellCommand",
         "PreToolUse",
         "SessionEnd",
         "SessionStart",
@@ -150,8 +151,8 @@
         "WorktreeRemove"
       ],
       "x-audited": {
-        "date": "2026-09-04",
-        "source": ".claude/vendor/sources/hooks-2026-09-04-0558.md"
+        "date": "2026-11-30",
+        "source": ".claude/vendor/sources/hooks-2026-11-30-1927-999110e1f6797dc3e3c7057760ad7a064f0f634e175ac89fc0c2e0c5280a94ad.md"
       }
     },
     "HK003.valid_hook_types": {
