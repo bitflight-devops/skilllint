@@ -323,6 +323,7 @@ convention = "pep257"
 # do not second-guess ty or force duplicate config and edge-case handling.
 [tool.mypy]
 exclude = [".*"]
+ignore_errors = true
 
 [tool.basedpyright]
 typeCheckingMode = "off"
