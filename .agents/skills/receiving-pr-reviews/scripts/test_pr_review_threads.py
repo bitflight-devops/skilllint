@@ -8,18 +8,14 @@
 #   "pytest-mock",
 # ]
 # [tool.ty.environment]
-# # ty 0.0.75 treats any file carrying PEP 723 inline script metadata as an
-# # isolated single-file script and ignores [tool.ty.environment].extra-paths
-# # from pyproject.toml entirely, so this table (not the one in pyproject.toml)
-# # is what ty actually reads for this file. Relative extra-paths declared here
-# # resolve relative to this script's own directory, not the invocation cwd or
-# # the project root -- "." is therefore this directory, which is where the
-# # sibling pr_review_threads, pr_review_gh, and pr_review_models modules live.
-# # `ty check` already passes without this table (pyproject.toml's own
-# # extra-paths entry for this directory covers it in practice), but it is
-# # added here for parity with skilllint's copy of this script and to remove
-# # the dependency on pyproject.toml staying in sync with this file's location.
-# extra-paths = ["."]
+# # An inline [tool.ty] table in PEP 723 script metadata replaces
+# # pyproject.toml's [tool.ty] settings for that script (verified against
+# # ty 1.0.0). Relative `root` entries resolve from this script's own
+# # directory, so "." makes sibling modules (pr_review_threads, pr_review_gh,
+# # pr_review_models) resolvable for every caller (`prek`, direct `ty check`,
+# # or editor LSP) without relying on pyproject.toml staying in sync with
+# # this file's location.
+# root = ["."]
 # ///
 """Tests for pr_review_threads.py, pr_review_gh.py, and pr_review_models.py.
 
