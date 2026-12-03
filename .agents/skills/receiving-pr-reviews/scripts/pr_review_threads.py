@@ -7,7 +7,7 @@
 # ]
 #
 # [tool.ty.environment]
-# extra-paths = ["."]
+# root = ["."]
 # ///
 """GitHub PR review-thread operations for the receiving-pr-reviews skill.
 
