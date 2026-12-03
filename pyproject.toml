@@ -77,7 +77,7 @@ dev = [
     "readme-renderer[md]>=46.0",
     "rich>=15.0.0",
     "ruff>=0.16.10",
-    "ty>=0.0.84",
+    "ty>=1.0.0",
 ]
 
 [tool.hatch.build.targets.sdist]
@@ -191,18 +191,18 @@ extend-select = [
     "E",     # see: https://docs.astral.sh/ruff/rules/#error-e
     "EXE",   # see: https://docs.astral.sh/ruff/rules/#flake8-executable-exe
     "F",     # see: https://docs.astral.sh/ruff/rules/#pyflakes-f
-    "FA",    # see: https://docs.astral.sh/ruff/rules/#flake8-annotations-fa
+    "FA",    # see: https://docs.astral.sh/ruff/rules/#flake8-future-annotations-fa
     "FAST",  # see: https://docs.astral.sh/ruff/rules/#fastapi-fast
     "FLY",   # see: https://docs.astral.sh/ruff/rules/#flynt-fly
     "FURB",  # see: https://docs.astral.sh/ruff/rules/#refurb-furb
     "G201",  # see: https://docs.astral.sh/ruff/rules/logging-exc-info/
     "G202",  # see: https://docs.astral.sh/ruff/rules/logging-redundant-exc-info/
     "I",     # see: https://docs.astral.sh/ruff/rules/#isort-i
-    "N",     # see: https://docs.astral.sh/ruff/rules/#flake8-quotes-n
+    "N",     # see: https://docs.astral.sh/ruff/rules/#pep8-naming-n
     "PERF",  # see: https://docs.astral.sh/ruff/rules/#perflint-perf
     "PGH",   # see: https://docs.astral.sh/ruff/rules/#pygrep-hooks-pgh
     "PIE",   # see: https://docs.astral.sh/ruff/rules/#flake8-pie-pie
-    "PL",    # see: https://docs.astral.sh/ruff/rules/#pyflakes-f
+    "PL",    # see: https://docs.astral.sh/ruff/rules/#pylint-pl
     "PT",    # see: https://docs.astral.sh/ruff/rules/#flake8-pytest-style-pt
     "PTH",   # see: https://docs.astral.sh/ruff/rules/#flake8-use-pathlib-pth
     "PYI",   # see: https://docs.astral.sh/ruff/rules/#flake8-pyi-pyi
@@ -215,7 +215,7 @@ extend-select = [
     "SLF",   # see: https://docs.astral.sh/ruff/rules/#flake8-self-slf
     "SLOT",  # see: https://docs.astral.sh/ruff/rules/#flake8-slots-slot
     "T10",   # see: https://docs.astral.sh/ruff/rules/#flake8-debugger-t10
-    "T20",   # see: https://docs.astral.sh/ruff/rules/#flake8-typing-t20
+    "T20",   # see: https://docs.astral.sh/ruff/rules/#flake8-print-t20
     "TC",    # see: https://docs.astral.sh/ruff/rules/#flake8-type-checking-tc
     "TRY",   # see: https://docs.astral.sh/ruff/rules/#tryceratops-try
     "UP",    # see: https://docs.astral.sh/ruff/rules/#pyupgrade-up
@@ -226,14 +226,17 @@ ignore = [
     "COM812",  # Missing trailing comma
     "COM819",  # Missing trailing comma
     "D107",    # Missing docstring in __init__
-    "D415",    # First line should end with a period
+    "D400",    # First line should end with a period (rule docstrings start with Markdown headings)
+    "D401",    # First line should be in imperative mood (not enforced under prior google convention)
+    "D415",    # First line should end with a period, question mark, or exclamation point
+    "DOC201",  # Return is not documented in docstring (pep257 has no Returns section)
+    "DOC402",  # Yield is not documented in docstring (pep257 has no Yields section)
     "DOC501",  # Raised exception {id} missing from docstring
     "DOC502",  # Raised exception is not explicitly raised
     "E111",    # Indentation is not a multiple of four
     "E117",    # Over-indented for visual indent
     "E203",    # whitespace before ':'
     "E402",    # todo: use noqa per line
-    "E501",    # Line length exceeds maximum limit
     "E501",    # Line too long ({width} > {limit})
     "EXE003",  # Shebang should contain python, pytest, or uv run (doesn't handle global arguments)
     "N815",    # Suppress camelCase in external schema fields (AgentFrontmatter)
@@ -313,7 +316,7 @@ max-complexity = 12
 max-line-length = 120
 
 [tool.ruff.lint.pydocstyle]
-convention = "google"
+convention = "pep257"
 
 # Type checking: Astral ty only (`[tool.ty.*]`, `uv run ty check packages/`, CI + pre-commit).
 # Mypy and Pyright/basedpyright overlap ty; we disable them here so IDEs and one-off CLI runs
