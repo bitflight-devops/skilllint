@@ -116,6 +116,24 @@ def test_refresh_accepts_usable_stale_cache(monkeypatch: pytest.MonkeyPatch, tmp
     assert registry_path.read_bytes() == before
 
 
+def test_refresh_rejects_stale_drift_without_rewriting_claims_or_audit_dates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    registry_path, _calls = _configure_updater(
+        monkeypatch,
+        tmp_path,
+        lambda _path, heading: "### NewEvent\n" if heading == "Hook events" else '| `type` | `"command"` |',
+        status=CacheStatus.STALE,
+    )
+    before = registry_path.read_bytes()
+
+    with pytest.raises(SystemExit) as raised:
+        refresh.main()
+
+    assert raised.value.code == 2
+    assert registry_path.read_bytes() == before
+
+
 @pytest.mark.parametrize("section", [lambda _path, _heading: None, lambda _path, _heading: ""])
 def test_refresh_rejects_unusable_authority_without_writing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, section: Callable[[Path, str], str | None]
@@ -154,8 +172,10 @@ def test_script_exits_three_for_unexpected_exception() -> None:
     assert "RuntimeError: boom" in result.stderr
 
 
-@pytest.mark.parametrize("exit_code", [0, 1, 2, 3])
-def test_wrapper_propagates_refresh_exit_code(tmp_path: Path, exit_code: int) -> None:
+@pytest.mark.parametrize(("exit_code", "wrapper_exit_code"), [(0, 0), (1, 0), (2, 0), (3, 0), (127, 127), (137, 137)])
+def test_wrapper_exposes_known_statuses_and_fails_on_unexpected_status(
+    tmp_path: Path, exit_code: int, wrapper_exit_code: int
+) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_uv = bin_dir / "uv"
@@ -172,8 +192,9 @@ def test_wrapper_propagates_refresh_exit_code(tmp_path: Path, exit_code: int) ->
         check=False,
     )
 
-    assert result.returncode == 0
-    assert output.read_text(encoding="utf-8") == f"exit_code={exit_code}\n"
+    assert result.returncode == wrapper_exit_code
+    if wrapper_exit_code == 0:
+        assert output.read_text(encoding="utf-8") == f"exit_code={exit_code}\n"
 
 
 def test_failure_wrapper_describes_all_exit_two_causes() -> None:
