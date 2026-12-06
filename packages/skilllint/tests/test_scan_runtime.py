@@ -1320,7 +1320,7 @@ class TestConstantsExport:
         """
         assert FILTER_TYPE_MAP["skills"] == "**/skills/*/SKILL.md"
         assert FILTER_TYPE_MAP["agents"] == "**/agents/*.md"
-        assert FILTER_TYPE_MAP["commands"] == "**/commands/*.md"
+        assert FILTER_TYPE_MAP["commands"] == "**/commands/**/*.md"
 
     def test_default_scan_patterns_includes_all_types(self) -> None:
         """DEFAULT_SCAN_PATTERNS covers all file types.

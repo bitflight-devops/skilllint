@@ -115,6 +115,38 @@ def test_claude_adapter_uses_optional_skill_metadata_without_rewriting_v1() -> N
     assert old["file_types"]["skill"]["fields"]["name"]["required"] is True
 
 
+def test_claude_command_catalog_tracks_shared_optional_runtime_fields() -> None:
+    from skilllint.adapters.claude_code import ClaudeCodeAdapter
+
+    command = ClaudeCodeAdapter().get_schema("command")
+    assert command is not None
+    fields = command["fields"]
+    assert set(fields) == {
+        "description",
+        "when_to_use",
+        "argument-hint",
+        "arguments",
+        "disable-model-invocation",
+        "user-invocable",
+        "allowed-tools",
+        "disallowed-tools",
+        "model",
+        "effort",
+        "context",
+        "agent",
+        "background",
+        "hooks",
+        "shell",
+        "metadata",
+        "license",
+        "compatibility",
+    }
+    assert all(field["required"] is False for field in fields.values())
+    assert fields["allowed-tools"]["type"] == ["string", "array"]
+    assert fields["effort"]["enum"] == ["low", "medium", "high", "xhigh", "max"]
+    assert "effort" not in load_provider_schema("claude_code", "v2")["file_types"]["command"]["fields"]
+
+
 class TestBackwardsCompatibleAlias:
     """Tests for load_bundled_schema backwards-compatible alias."""
 

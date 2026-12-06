@@ -21,7 +21,7 @@ from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
 from .adapters import PlatformAdapter, PlatformPluginDiscovery, PluginLayout, matches_file
 from .boundary.component_references import ComponentKind, ComponentReference, component_references_from_raw
-from .file_types import ScanContext
+from .file_types import FileType, ScanContext
 from .plugin_manifest import _load_plugin_json
 from .reporting import CIReporter, ConsoleReporter, FileResults, Reporter
 
@@ -37,14 +37,14 @@ if TYPE_CHECKING:
 FILTER_TYPE_MAP: dict[str, str] = {
     "skills": "**/skills/*/SKILL.md",
     "agents": "**/agents/*.md",
-    "commands": "**/commands/*.md",
+    "commands": "**/commands/**/*.md",
 }
 
 # Default patterns for auto-discovering validatable files in bare directories
 DEFAULT_SCAN_PATTERNS: tuple[str, ...] = (
     "**/skills/*/SKILL.md",
     "**/agents/*.md",
-    "**/commands/*.md",
+    "**/commands/**/*.md",
     "**/.claude-plugin/plugin.json",
     "**/.claude-plugin/marketplace.json",
     # A Codex plugin manifest is its own target (not its root) so only the
@@ -245,7 +245,8 @@ def detect_scan_context(directory: Path) -> ScanContext:
 
 def _is_skill_folder(path: Path) -> bool:
     """Return whether *path* is a standalone folder-backed skill target."""
-    return path.is_dir() and (path / "SKILL.md").is_file()
+    skill = path / "SKILL.md"
+    return path.is_dir() and skill.is_file() and FileType.detect_file_type(skill) == FileType.SKILL
 
 
 def _is_within_excluded_dir(relative_path: Path) -> bool:
@@ -317,17 +318,23 @@ def _discover_bare_paths(directory: Path) -> list[Path]:
             discovered.update(_discover_provider_paths(provider_dir))
 
     covered_roots = plugin_roots | provider_roots
+    skill_roots: set[Path] = set()
     for pattern in DEFAULT_SCAN_PATTERNS:
         for match in _glob_excluding(directory, pattern):
             if ".claude-plugin/" in pattern:
                 # Both plugin.json and marketplace.json anchor a root two
                 # levels up from the match (skilllint#118).
                 candidate = match.parent.parent
-            elif pattern.endswith("skills/*/SKILL.md"):
+            elif pattern.endswith("skills/*/SKILL.md") and FileType.detect_file_type(match) == FileType.SKILL:
                 candidate = match.parent
+                skill_roots.add(candidate)
             else:
                 candidate = match
-            if not any(candidate.is_relative_to(root) for root in covered_roots):
+            # Commands beneath a skill belong to its supporting files, rather
+            # than being separate installed command sources.
+            if not any(candidate.is_relative_to(root) for root in covered_roots) and not any(
+                parent in skill_roots for parent in candidate.parents
+            ):
                 discovered.add(candidate)
     return sorted(discovered)
 
@@ -438,6 +445,13 @@ def _discover_validatable_paths(directory: Path) -> list[Path]:
 
     if _is_skill_folder(directory):
         return [directory]
+
+    if FileType.is_command_directory(directory):
+        return sorted(
+            path
+            for path in _glob_excluding(directory, "**/*.md")
+            if FileType.detect_file_type(path) == FileType.COMMAND
+        )
 
     return _discover_bare_paths(directory)
 
@@ -694,6 +708,18 @@ def _discover_unfiltered_paths(directory: Path, adapters: Sequence[PlatformAdapt
     return list(dict.fromkeys(discovered))
 
 
+def _resolve_filter_glob(path: Path, filter_glob: str | None, filter_type: str | None) -> str | None:
+    """Resolve type shortcuts with the scan target's existing structural context."""
+    if filter_type is None:
+        return filter_glob
+    if path.is_dir() and filter_type == "commands" and FileType.is_command_directory(path):
+        return "**/*.md"
+    # Plugin dirs use root-only globs to avoid skill-internal agent/command files.
+    if path.is_dir() and detect_scan_context(path) == ScanContext.PLUGIN:
+        return PLUGIN_FILTER_TYPE_MAP.get(filter_type, FILTER_TYPE_MAP[filter_type])
+    return FILTER_TYPE_MAP[filter_type]
+
+
 def _resolve_filter_and_expand_paths(
     paths: list[Path],
     filter_glob: str | None,
@@ -719,17 +745,14 @@ def _resolve_filter_and_expand_paths(
     expanded_paths: list[Path] = []
     is_batch = False
     for path in paths:
-        if filter_type is not None:
-            # Context-aware resolution: plugin dirs use root-only globs to
-            # avoid matching skill-internal agent/command files.
-            if path.is_dir() and detect_scan_context(path) == ScanContext.PLUGIN:
-                resolved_glob: str | None = PLUGIN_FILTER_TYPE_MAP.get(filter_type, FILTER_TYPE_MAP[filter_type])
-            else:
-                resolved_glob = FILTER_TYPE_MAP[filter_type]
-        else:
-            resolved_glob = filter_glob
+        resolved_glob = _resolve_filter_glob(path, filter_glob, filter_type)
         if resolved_glob is not None and path.is_dir():
             matched = _glob_excluding(path, resolved_glob)
+            if filter_type == "commands":
+                # Filter the same active sources as an ordinary scan: a skill's
+                # supporting files and manifest-replaced defaults are not commands.
+                active_targets = set(_discover_validatable_paths(path))
+                matched = [candidate for candidate in matched if candidate in active_targets]
             matched = _platform_matching_paths(matched, path, platform_adapter, platform_adapters)
             if filter_type == "skills" and platform_adapter is None:
                 matched = [match.parent for match in matched]
