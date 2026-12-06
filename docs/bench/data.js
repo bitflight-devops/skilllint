@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796565958685,
+  "lastUpdate": 1796566380735,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -587,6 +587,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 48.8,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "33c4e74329706a08cef2ed5803443c33668a8417",
+          "message": "Merge pull request #384 from bitflight-devops/fix/authority-refresh-integrity\n\nfix: preserve source verification evidence during refreshes",
+          "timestamp": "2026-12-06T14:07:45Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/33c4e74329706a08cef2ed5803443c33668a8417"
+        },
+        "date": 1796566380040,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 20555.83,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 21079.641,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 21896.95,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 47.487,
             "unit": "files/s"
           }
         ]
