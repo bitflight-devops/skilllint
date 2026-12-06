@@ -40,10 +40,10 @@ def ingest_claude_body_metadata(content: str) -> ClaudeBodyMetadata:
     recovered colon syntax as an effective permission grant.
     """
     empty = ClaudeBodyMetadata((), (), None, 0)
-    if content.partition("\n")[0] != "---":
+    if content.partition("\n")[0].removesuffix("\r") != "---":
         return empty
     text, _start, _end = extract_frontmatter(content)
-    closing = re.search(r"\n---\s*\n", content[3:])
+    closing = re.search(r"\n---[ \t]*(?:\r?\n|$)", content[3:])
     if text is None or closing is None:
         return empty
     body_start = closing.end() + 3

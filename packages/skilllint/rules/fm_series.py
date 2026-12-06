@@ -340,6 +340,11 @@ def check_fm005(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     **Source:** sub-agents.md — `model` is string, `maxTurns` is number,
     `background` is boolean.
 
+    **Source:** https://agentskills.io/specification.md#frontmatter — the shared
+    skill profile validates the six standard fields. `compatibility` is 1 to 500
+    characters, `metadata` maps string keys to string values, and `allowed-tools`
+    is a string. Claude-only extension shapes use the separate Claude profile.
+
     **Fix:** Correct the field value to match the expected type.
 
     Returns:
@@ -361,7 +366,7 @@ def check_fm005(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     "FM006",
     severity="error",
     category="frontmatter",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "anthropic.com", "reference": _AGENTS_SPEC_URL},
 )
 def check_fm006(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
@@ -401,7 +406,7 @@ def check_fm006(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     "FM007",
     severity="warning",
     category="frontmatter",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "anthropic.com", "reference": _SKILLS_SPEC_URL},
     fixable=True,
 )

@@ -50,9 +50,7 @@ def staged_repository(tmp_path: Path) -> Path:
         "---\n"
         "name: fixable\n"
         "description: Use when testing hook syntax: repair this colon.\n"
-        "allowed-tools:\n"
-        "  - Read\n"
-        "  - Grep\n"
+        "allowed-tools: Read Grep\n"
         "---\n\n"
         "# Fixable skill\n",
         encoding="utf-8",
@@ -121,7 +119,7 @@ def test_skilllint_fix_hook_edits_once_then_is_idempotent(staged_repository: Pat
     assert first_result.returncode == 1, first_result.stdout + first_result.stderr
     assert after_first_run != before
     assert 'description: "Use when testing hook syntax: repair this colon."' in after_first_run
-    assert "  - Read" in after_first_run
+    assert "allowed-tools: Read Grep" in after_first_run
     assert "\x1b" not in first_result.stdout
     assert "Fixes applied" not in first_result.stdout
     assert second_result.returncode == 0, second_result.stdout + second_result.stderr
@@ -159,7 +157,9 @@ def test_documented_config_install_and_run_commands(staged_repository: Path, run
     fixed = _run([*runner, "run", "skilllint-fix", "--all-files"], staged_repository)
     assert fixed.returncode == 1, fixed.stdout + fixed.stderr
     skill = staged_repository / "skills/fixable/SKILL.md"
-    assert "tools: Read, Grep" in skill.read_text(encoding="utf-8")
+    fixed_text = skill.read_text(encoding="utf-8")
+    assert 'description: "Use when testing hook syntax: repair this colon."' in fixed_text
+    assert "allowed-tools: Read Grep" in fixed_text
     assert _run(["git", "diff"], staged_repository).stdout
 
     again = _run([*runner, "run", "skilllint-fix", "--files", "skills/fixable/SKILL.md"], staged_repository)

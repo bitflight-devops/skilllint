@@ -229,3 +229,43 @@ def test_unfiltered_failed_validator_without_findings_still_fails(
 
     assert result.exit_code == 1
     assert result.stdout == ""
+
+
+@pytest.mark.parametrize("supplied_scope", [None, "example", "claude-code", "agentskills"])
+@pytest.mark.parametrize("explicit", [False, True])
+def test_native_finding_scope_identifies_its_producing_adapter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, supplied_scope: str | None, explicit: bool
+) -> None:
+    class ExampleAdapter:
+        def id(self) -> str:
+            return "example"
+
+        def path_patterns(self) -> list[str]:
+            return ["**/*.example"]
+
+        def applicable_rules(self) -> set[str]:
+            return {"EX"}
+
+        def constraint_scopes(self) -> set[str]:
+            return {"shared"}
+
+        def validate(self, path: Path) -> list[dict]:
+            finding = {"code": "EX001", "severity": "error", "message": "Harness rejects this content"}
+            if supplied_scope is not None:
+                finding["platform"] = supplied_scope
+            return [finding]
+
+    monkeypatch.setitem(plugin_validator.ADAPTERS, "example", ExampleAdapter())
+    monkeypatch.setitem(plugin_validator.PLATFORM_CLI_IDS, "example", "example")
+    (tmp_path / "invalid.example").write_text("Invalid content\n")
+    args = ["check", str(tmp_path), "--output-format", "json-lines"]
+    if explicit:
+        args.extend(["--platform", "example"])
+
+    result = CliRunner().invoke(app, args)
+
+    assert result.exit_code == 1, result.output
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    assert len(findings) == 1
+    assert findings[0]["code"] == "EX001"
+    assert findings[0]["platform"] == "example"

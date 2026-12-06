@@ -1,9 +1,0 @@
-[fixture]
-rule_id = "FM006"
-tier = 1
-description = "Invalid field value — enum constraint violated (e.g. context not in allowed set)"
-
-[[variants]]
-name = "invalid-context-value"
-kind = "failing"
-expected_count = 1

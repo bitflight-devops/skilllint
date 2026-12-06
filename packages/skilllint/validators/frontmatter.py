@@ -90,7 +90,7 @@ def _get_pydantic_ctx_val(error: ErrorDetails, key: str, default: str = "") -> s
     return default
 
 
-def _pydantic_error_to_validation_issue(error: ErrorDetails) -> ValidationIssue:
+def _pydantic_error_to_validation_issue(error: ErrorDetails, *, portable_skill: bool = False) -> ValidationIssue:
     """Convert a single Pydantic ValidationError item to a ValidationIssue.
 
     Args:
@@ -126,7 +126,9 @@ def _pydantic_error_to_validation_issue(error: ErrorDetails) -> ValidationIssue:
         code = FM006
         valid_values = _get_pydantic_ctx_val(error, "expected")
         msg = f"Invalid value. Must be one of: {valid_values}"
-    elif isinstance(error.get("input"), list):
+    elif portable_skill and field == "allowed-tools":
+        suggestion = "Use a space-separated string of tool names"
+    elif isinstance(error.get("input"), list) and not portable_skill:
         if "tools" in field.lower():
             code = FM007
             msg = "Tools field is YAML array — runtime accepts this, but CSV string is preferred style"
@@ -144,7 +146,11 @@ def _pydantic_error_to_validation_issue(error: ErrorDetails) -> ValidationIssue:
 
 
 def _check_list_valued_tool_fields(
-    data: dict[str, YamlValue], errors: list[ValidationIssue], warnings: list[ValidationIssue]
+    data: dict[str, YamlValue],
+    errors: list[ValidationIssue],
+    warnings: list[ValidationIssue],
+    *,
+    file_type: str = "skill",
 ) -> None:
     """Append warnings for list-valued tools fields that Pydantic may not catch.
 
@@ -158,7 +164,7 @@ def _check_list_valued_tool_fields(
     from pathlib import Path as _Path  # ruff: ignore[import-outside-top-level]
 
     sentinel_path = _Path()
-    warnings.extend(check_fm007(data, sentinel_path, "skill"))
+    warnings.extend(check_fm007(data, sentinel_path, file_type))
 
 
 def _check_agent_tools_and_skills_fields(
@@ -423,6 +429,7 @@ def _with_frontmatter_locations(
     Returns:
         Result with source identities for frontmatter-owned findings.
     """
+    owner = "claude-code" if FileType.detect_file_type(path) in {FileType.AGENT, FileType.COMMAND} else None
     issues = [*result.errors, *result.warnings, *result.info]
     if not any(issue.code.startswith(("FM", "CC")) for issue in issues):
         return result
@@ -433,6 +440,8 @@ def _with_frontmatter_locations(
     digest = source_digest(content)
 
     def locate(issue: ValidationIssue) -> ValidationIssue:
+        if owner is not None and issue.code.startswith("FM") and issue.platform is None:
+            issue = issue.model_copy(update={"platform": owner})
         # Other validators may refer to paths outside this file (e.g. hooks).
         if not issue.code.startswith(("FM", "CC")) or issue.source_location is not None:
             return issue
@@ -488,6 +497,8 @@ class FrontmatterValidator:
         # --verbose output shows what was silently repaired.
         info: list[ValidationIssue] = self._pending_fm009_info
         self._pending_fm009_info = []
+        file_type = FileType.detect_file_type(path)
+        owner = "claude-code" if file_type in {FileType.AGENT, FileType.COMMAND} else None
 
         try:
             content = path.read_text(encoding="utf-8")
@@ -503,10 +514,11 @@ class FrontmatterValidator:
                     message=f"Could not read file: {e}",
                     code=FM002,
                     docs_url=rule_reference(FM002),
+                    platform=owner,
                 ),
             )
 
-        if self.platform in {"claude-code", "claude_code"} and FileType.detect_file_type(path) == FileType.SKILL:
+        if self.platform in {"claude-code", "claude_code"} and file_type == FileType.SKILL:
             return self._validate_claude_skill(path, content, info)
 
         frontmatter_text, start_line, _end_line = self._extract_frontmatter(content)
@@ -523,13 +535,13 @@ class FrontmatterValidator:
                     code=FM003,
                     docs_url=rule_reference(FM003),
                     suggestion="File must start with '---' delimiter",
+                    platform=owner,
                 ),
             )
 
         # The legacy extractor tolerates nonstandard opening delimiters. Only
         # a normal delimiter establishes the offset into the original file.
         line_offset = start_line if content.startswith("---\n") else None
-        file_type = FileType.detect_file_type(path)
         if file_type == FileType.UNKNOWN:
             file_type = FileType.SKILL
 
@@ -575,7 +587,10 @@ class FrontmatterValidator:
         data: dict[str, YamlValue] = {}
         issues: list[ValidationIssue] = []
         if lines and lines[0].rstrip("\r\n") == "---":
-            closing = next((index for index, line in enumerate(lines[1:], start=1) if line.strip() == "---"), None)
+            closing = next(
+                (index for index, line in enumerate(lines[1:], start=1) if line.rstrip("\r\n").rstrip(" \t") == "---"),
+                None,
+            )
             if closing is None:
                 issues.append(
                     ValidationIssue(
@@ -666,18 +681,22 @@ class FrontmatterValidator:
             # AS-series rules do not duplicate parser-owned findings.
         except ValidationError as e:
             for err in e.errors():
-                issue = _pydantic_error_to_validation_issue(err)
-                if file_type == FileType.AGENT:
-                    # This model describes Claude's agent frontmatter, not the
-                    # cross-harness AgentSkills SKILL.md specification.
+                issue = _pydantic_error_to_validation_issue(err, portable_skill=file_type == FileType.SKILL)
+                if file_type in {FileType.AGENT, FileType.COMMAND}:
+                    # These models describe Claude capability metadata, not
+                    # portable Agent Skills SKILL.md frontmatter.
                     issue = issue.model_copy(update={"platform": "claude-code"})
                 if issue.severity == "warning":
                     warnings.append(issue)
                 else:
                     errors.append(issue)
 
+        post_errors_start, post_warnings_start = len(errors), len(warnings)
         warnings.extend(check_fm004(data, path, file_type.value, frontmatter_yaml=frontmatter_text))
-        _check_list_valued_tool_fields(data, errors, warnings)
+        if file_type != FileType.SKILL:
+            # Portable allowed-tools shape errors are owned by its model;
+            # Claude agent/command list style is a separate harness opinion.
+            _check_list_valued_tool_fields(data, errors, warnings, file_type=file_type.value)
         _check_name_field_format(data, path, file_type, errors, warnings)
         _check_skill_directory_name(path, file_type, errors)
         if file_type == FileType.AGENT:
@@ -686,6 +705,13 @@ class FrontmatterValidator:
         hooks_value = data.get("hooks")
         if isinstance(hooks_value, dict):
             HookValidator().validate_hook_script_references_in_hooks_dict(hooks_value, path.parent, errors, warnings)
+        if file_type in {FileType.AGENT, FileType.COMMAND}:
+            errors[post_errors_start:] = [
+                issue.model_copy(update={"platform": "claude-code"}) for issue in errors[post_errors_start:]
+            ]
+            warnings[post_warnings_start:] = [
+                issue.model_copy(update={"platform": "claude-code"}) for issue in warnings[post_warnings_start:]
+            ]
 
     def can_fix(self) -> bool:
         """Check if validator supports auto-fixing.
@@ -824,13 +850,8 @@ class FrontmatterValidator:
         Returns:
             Updated YAML and its fix descriptions, or None when no fix applies.
         """
-        model_class = self._get_model_class(file_type)
-        if model_class is None:
+        if self._get_model_class(file_type) is None:
             return None
-        try:
-            validated = model_class.model_validate(original_data)
-        except ValidationError:
-            return (frontmatter_text, colon_fixes) if colon_fixes else None
 
         updates: dict[str, str] = {}
         fixes = list(colon_fixes)
@@ -838,10 +859,13 @@ class FrontmatterValidator:
             # Preserve the existing missing/mismatched-name repair, without
             # making its model projection the source of other authored fields.
             name = original_data.get("name")
-            name_data = fix_skill_name_field({"name": name} if name is not None else {}, file_path, fixes)
-            fixed_name = name_data.get("name")
-            if isinstance(fixed_name, str) and fixed_name != name:
-                updates["name"] = fixed_name
+            # Invalid authored names belong to NameFormatValidator, whose
+            # normalization may also move the folder. Do not replace its input.
+            if name is None or (isinstance(name, str) and not _validate_skill_directory_name(name)):
+                name_data = fix_skill_name_field({"name": name} if name is not None else {}, file_path, fixes)
+                fixed_name = name_data.get("name")
+                if isinstance(fixed_name, str) and fixed_name != name:
+                    updates["name"] = fixed_name
 
         for field_name in ("tools", "disallowedTools", "allowed-tools"):
             value = original_data.get(field_name)
@@ -849,8 +873,11 @@ class FrontmatterValidator:
                 updates[field_name] = ", ".join(str(item) for item in value if item is not None)
                 fixes.append(f"Converted {field_name} from YAML array to comma-separated string")
 
-        if check_fm004(original_data, file_path or Path(), file_type.value, frontmatter_yaml=frontmatter_text):
-            updates["description"] = validated.description
+        description = original_data.get("description")
+        if isinstance(description, str) and check_fm004(
+            original_data, file_path or Path(), file_type.value, frontmatter_yaml=frontmatter_text
+        ):
+            updates["description"] = " ".join(description.split())
             fixes.append("Normalized multiline description to single line")
 
         if not updates:

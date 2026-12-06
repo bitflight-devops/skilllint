@@ -132,7 +132,7 @@ def test_skill_yaml_failures_remain_structured_across_platforms(
 @pytest.mark.parametrize("platform", [None, "claude_code", "cursor", "codex"])
 def test_skill_colon_recovery_keeps_field_validation(tmp_path: Path, platform: str | None) -> None:
     """Portable recovery validates fields; Claude reports ignored malformed metadata."""
-    content = "---\nname: valid-skill\ndescription: Use this: when needed\ncontext: invalid\n---\nBody.\n"
+    content = "---\nname: valid-skill\ndescription: Use this: when needed\nmetadata: not-a-map\n---\nBody.\n"
     skill = tmp_path / "valid-skill" / "SKILL.md"
     skill.parent.mkdir()
     skill.write_text(content)
@@ -148,9 +148,9 @@ def test_skill_colon_recovery_keeps_field_validation(tmp_path: Path, platform: s
     assert ("FM009", "description") in {(issue.code, issue.field) for issue in issues}
     if platform == "claude_code":
         assert "CC001" in {issue.code for issue in issues}
-        assert "FM006" not in {issue.code for issue in issues}
+        assert "FM005" not in {issue.code for issue in issues}
     else:
-        assert ("FM006", "context") in {(issue.code, issue.field) for issue in issues}
+        assert ("FM005", "metadata") in {(issue.code, issue.field) for issue in issues}
     assert skill.read_text() == content
 
 

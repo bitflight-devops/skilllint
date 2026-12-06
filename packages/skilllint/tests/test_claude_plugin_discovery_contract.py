@@ -78,6 +78,65 @@ def test_inline_commands_map_does_not_scan_default_commands(tmp_path: Path) -> N
     assert '"code":"FM002"' not in _check(tmp_path)
 
 
+@pytest.mark.parametrize("platform_options", [[], ["--platform", "claude-code"]])
+def test_filtered_command_source_map_reports_custom_source_yaml_error(
+    tmp_path: Path, platform_options: list[str]
+) -> None:
+    _manifest(tmp_path, {"commands": {"deploy": {"source": "./custom/deploy.md"}}})
+    _write(tmp_path, "custom/deploy.md", "---\ndescription: [broken\n---\nDeploy.\n")
+
+    result = CliRunner().invoke(
+        app, ["check", *platform_options, "--filter-type", "commands", "--output-format", "json-lines", str(tmp_path)]
+    )
+
+    assert result.exit_code == 1, result.output
+    assert '"code":"FM002"' in result.output
+    assert "custom/deploy.md" in result.output
+
+
+@pytest.mark.parametrize("platform_options", [[], ["--platform", "claude-code"]])
+def test_filtered_command_map_still_validates_inline_entry_contract(
+    tmp_path: Path, platform_options: list[str]
+) -> None:
+    _manifest(tmp_path, {"commands": {"deploy": {"content": "Deploy.", "source": "./custom/deploy.md"}}})
+
+    result = CliRunner().invoke(
+        app, ["check", *platform_options, "--filter-type", "commands", "--output-format", "json-lines", str(tmp_path)]
+    )
+
+    assert result.exit_code == 1, result.output
+    assert '"code":"PL002"' in result.output
+
+
+def test_unfiltered_command_filter_does_not_read_foreign_plugin_manifest_as_claude(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        ".codex-plugin/plugin.json",
+        json.dumps({"name": "demo", "commands": {"deploy": {"source": "./custom/deploy.md"}}}),
+    )
+    _write(tmp_path, "custom/deploy.md", "---\ndescription: [broken\n---\nDeploy.\n")
+
+    result = CliRunner().invoke(
+        app, ["check", "--filter-type", "commands", "--output-format", "json-lines", str(tmp_path)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "custom/deploy.md" not in result.output
+
+
+def test_unfiltered_skill_filter_preserves_manifest_skill_folder_target(tmp_path: Path) -> None:
+    _manifest(tmp_path, {"skills": "./custom/demo"})
+    _write(tmp_path, "custom/demo/SKILL.md", "---\ndescription: [broken\n---\nReview.\n")
+
+    result = CliRunner().invoke(
+        app, ["check", "--filter-type", "skills", "--output-format", "json-lines", str(tmp_path)]
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "custom/demo/SKILL.md" in result.output
+    assert '"code":"FM002"' in result.output
+
+
 @pytest.mark.parametrize(
     ("field", "reference", "file"),
     [("skills", "./skills/demo/SKILL.md", "skills/demo/SKILL.md"), ("agents", "./agents", "agents/reviewer.md")],

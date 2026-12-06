@@ -80,10 +80,26 @@ def test_metadata_boundary_skips_malformed_or_unrecognized_frontmatter() -> None
     metadata = ingest_claude_body_metadata(content)
     assert not metadata.allowed_tools
     assert metadata.body_start > 0
-    assert content[metadata.body_start :].startswith("!`")
+    assert content[metadata.body_start :] == "\n!`echo bad\x01`\n"
     assert ingest_claude_body_metadata("\n---\nallowed-tools: '*'\n---\n").body_start == 0
     metadata = ingest_claude_body_metadata("---\nallowed-tools: {Bash: true}\n---\n\nBody.\n")
     assert not metadata.allowed_tools
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_metadata_boundary_preserves_original_body_offset(newline: str, tmp_path: Path) -> None:
+    header = newline.join(["---", 'allowed-tools: "Read"', "shell: powershell", "---", ""])
+    body = newline + "!`echo bad\x01`" + newline
+    content = header + body
+    metadata = ingest_claude_body_metadata(content)
+    assert metadata.allowed_tools == ("Read",)
+    assert metadata.shell == "powershell"
+    assert content[metadata.body_start :] == body
+    issues = check_cb001(content, tmp_path / "SKILL.md", body_start=metadata.body_start, shell=metadata.shell)
+    assert len(issues) == 1
+    assert issues[0].line == 6
+    assert issues[0].source_location is not None
+    assert issues[0].source_location.start.line == 6
 
 
 def _issues(value: object) -> list[dict]:
@@ -135,3 +151,21 @@ def test_public_permission_rule_pass_fail_fixtures(
     assert result.exit_code == 0, result.stdout
     issues = [issue for issue in _issues(json.loads(result.stdout)) if issue.get("code") == "CB002"]
     assert len(issues) == expected
+
+
+@pytest.mark.parametrize("ending", ["", "\n"])
+@pytest.mark.parametrize(("allowed_tools", "expected"), [("*", 1), ("Read", 0)])
+def test_public_permission_rules_are_checked_when_frontmatter_ends_at_eof(
+    cli_runner: CliRunner, tmp_path: Path, ending: str, allowed_tools: str, expected: int
+) -> None:
+    skill = tmp_path / "permission-contract" / "SKILL.md"
+    skill.parent.mkdir()
+    skill.write_text(
+        "---\nname: permission-contract\ndescription: Use when checking permission grants.\n"
+        f'allowed-tools: "{allowed_tools}"\n---' + ending
+    )
+    result = cli_runner.invoke(app, ["check", "--platform", "claude-code", "--output-format", "json-lines", str(skill)])
+    assert result.exit_code == 0, result.stdout
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    assert [finding["code"] for finding in findings] == ["CB002"] * expected
+    assert all(finding["platform"] == "claude-code" for finding in findings)

@@ -9,7 +9,7 @@ Justified errors (genuine schema violations):
 
 Downgraded to warning (runtime-accepted patterns):
   FM004 — multiline YAML accepted by runtime
-  FM007 — tools field as YAML array accepted by runtime
+  FM007 — Claude agent/command tools as a YAML array is a style warning
 
 """
 
@@ -73,12 +73,13 @@ class TestRuleTruthClassification:
         Rationale: Claude Code runtime accepts YAML arrays for tools field.
         This is a format preference, not a hard requirement.
         """
-        skill_md = tmp_path / "SKILL.md"
-        skill_md.write_text(
+        command = tmp_path / "commands/demo.md"
+        command.parent.mkdir()
+        command.write_text(
             dedent("""\
             ---
-            description: Test skill with YAML array tools
-            tools:
+            description: Test command with YAML array tools
+            allowed-tools:
               - Read
               - Write
               - Bash
@@ -89,7 +90,7 @@ class TestRuleTruthClassification:
         )
 
         validator = FrontmatterValidator()
-        result = validator.validate(skill_md)
+        result = validator.validate(command)
 
         fm007 = _find_issue_by_code(result, FM007)
         assert fm007 is not None, "Expected FM007 violation for YAML array tools"
@@ -189,12 +190,13 @@ class TestRuleTruthDoesNotRegress:
 
         The severity downgrade means FM007 is a warning, not a failure.
         """
-        skill_md = tmp_path / "SKILL.md"
-        skill_md.write_text(
+        command = tmp_path / "commands/demo.md"
+        command.parent.mkdir()
+        command.write_text(
             dedent("""\
             ---
-            description: A valid skill with array tools
-            tools:
+            description: A valid command with array tools
+            allowed-tools:
               - Read
               - Write
             ---
@@ -204,9 +206,12 @@ class TestRuleTruthDoesNotRegress:
         )
 
         validator = FrontmatterValidator()
-        result = validator.validate(skill_md)
+        result = validator.validate(command)
 
-        # Should pass because FM007 is now a warning
+        fm007 = _find_issue_by_code(result, FM007)
+        assert fm007 is not None
+        assert fm007.platform == "claude-code"
+        # The runtime-accepted command form remains non-blocking.
         assert result.passed is True, "Validation should pass when only FM007 warning is present"
 
 
@@ -236,19 +241,18 @@ class TestSeverityRoutingIntegration:
 
         The file should pass validation because warnings don't block.
         """
-        # The directory must match the name field: FM010 grades a mismatch as an
-        # error, which would mask the FM004/FM007 severities under test.
-        skill_dir = tmp_path / "integration-test-skill"
-        skill_dir.mkdir()
-        skill_md = skill_dir / "SKILL.md"
-        skill_md.write_text(
+        # FM007 is a Claude command style check, distinct from the portable
+        # allowed-tools string constraint on SKILL.md.
+        command = tmp_path / "commands/integration-test.md"
+        command.parent.mkdir()
+        command.write_text(
             dedent("""\
             ---
             name: integration-test-skill
             description: >-
               This skill uses multiline YAML syntax
               which was previously an error but is now a warning
-            tools:
+            allowed-tools:
               - Read
               - Write
               - Bash
@@ -261,7 +265,7 @@ class TestSeverityRoutingIntegration:
         )
 
         validator = FrontmatterValidator()
-        result = validator.validate(skill_md)
+        result = validator.validate(command)
 
         # Should pass because FM004/FM007 are warnings
         assert result.passed is True, "Validation should pass when only FM004/FM007 warnings are present"
