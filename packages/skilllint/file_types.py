@@ -56,6 +56,8 @@ class FileType(StrEnum):
             manifest = load_plugin_json(plugin_root)
             if manifest is None:
                 continue
+            if FileType._registered_skill_file(path, plugin_root, manifest.get("skills")):
+                return FileType.SKILL
             for field_name, file_type in (("agents", FileType.AGENT), ("commands", FileType.COMMAND)):
                 named_command = field_name == "commands" and isinstance(manifest.get(field_name), dict)
                 kind = "commands" if field_name == "commands" else "agents"
@@ -65,6 +67,17 @@ class FileType(StrEnum):
                     if resolved is not None:
                         return resolved
         return FileType.COMMAND if FileType._is_conventional_command(path) else None
+
+    @staticmethod
+    def _registered_skill_file(path: Path, plugin_root: Path, declarations: object) -> bool:
+        """Honor additive skill registrations regardless of directory labels."""
+        if path.name != "SKILL.md":
+            return False
+        return any(
+            target in {path, path.parent}
+            for reference in component_references_from_raw(declarations, "skills") or ()
+            for target in reference.resolve(plugin_root, "skills").paths
+        )
 
     @staticmethod
     def _referenced_file_type(
