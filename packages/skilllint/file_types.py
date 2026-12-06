@@ -84,14 +84,18 @@ class FileType(StrEnum):
         """Use the installed command root before nested labels or basenames."""
         if path.suffix != ".md":
             return False
-        for root in path.parents:
+        return FileType.is_command_directory(path.parent)
+
+    @staticmethod
+    def is_command_directory(directory: Path) -> bool:
+        """Return whether an established Claude root owns this command directory."""
+        for root in (directory, *directory.parents):
             if root.name == ".claude" or (root / ".claude-plugin/plugin.json").is_file():
-                return path.relative_to(root).parts[0] == "commands"
-        # Bare collections have no install marker. Their outer capability
-        # directory supplies the namespace, including commands/agents/*.md.
-        for part in path.parts[:-1]:
-            if part in {"commands", "agents"}:
-                return part == "commands"
+                parts = directory.relative_to(root).parts
+                return bool(parts) and parts[0] == "commands"
+        # Absolute ancestry cannot establish a bare collection's scan root.
+        # Preserve its legacy basename/agent precedence instead of promoting
+        # skills or agents because an unrelated ancestor is named commands.
         return False
 
     @staticmethod

@@ -110,6 +110,7 @@ from skilllint.rules.fm_series import check_fm001, check_fm010  # noqa: F401 - c
 from skilllint.rules.hk_series import _git_file_has_execute_bit  # noqa: F401 - compatibility re-export
 from skilllint.scan_runtime import (
     CheckRun,
+    _is_skill_folder,
     _resolve_filter_and_expand_paths,
     collect_validation_results,
     find_marketplace_dir,  # noqa: F401 - compatibility re-export
@@ -691,7 +692,7 @@ def _normalize_skill_folder(path: Path) -> Path:
     if (path / ".claude-plugin" / "plugin.json").is_file():
         return path
     skill_file = path / "SKILL.md"
-    return skill_file if path.is_dir() and skill_file.is_file() else path
+    return skill_file if _is_skill_folder(path) else path
 
 
 def validate_single_path(

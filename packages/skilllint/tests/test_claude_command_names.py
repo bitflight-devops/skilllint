@@ -156,3 +156,50 @@ def test_command_name_diagnostics_do_not_leak_to_other_harnesses(tmp_path: Path,
     _exit_code, findings = _check(path, ["--platform", platform])
 
     assert not any(issue["code"] == "CC002" for issue in findings), findings
+
+
+@pytest.mark.parametrize("options", [[], ["--platform", "claude-code"]])
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "commands/bad<ancestor/repo/review.md",
+        "commands/bad<ancestor/repo/commands/review.md",
+        "commands/" + "a" * 128 + "/" + "b" * 128 + "/repo/review.md",
+        "commands/" + "a" * 128 + "/" + "b" * 128 + "/repo/commands/review.md",
+    ],
+)
+def test_bare_command_paths_do_not_infer_a_namespace_from_arbitrary_ancestors(
+    tmp_path: Path, options: list[str], relative: str
+) -> None:
+    path = _write(tmp_path, relative)
+
+    exit_code, findings = _check(path, options)
+
+    assert exit_code == 0
+    assert not any(issue["code"] == "CC002" for issue in findings), findings
+
+
+@pytest.mark.parametrize("options", [[], ["--platform", "claude-code"]])
+def test_bare_command_basename_remains_checkable_without_a_namespace_root(tmp_path: Path, options: list[str]) -> None:
+    path = _write(tmp_path, "commands/repo/commands/bad<name.md")
+
+    exit_code, findings = _check(path, options)
+
+    assert exit_code == 1
+    assert any(issue["code"] == "CC002" and issue["severity"] == "error" for issue in findings), findings
+
+
+@pytest.mark.parametrize("options", [[], ["--platform", "claude-code"]])
+@pytest.mark.parametrize("plugin", [False, True])
+def test_anchored_command_roots_preserve_nested_refused_folders(
+    tmp_path: Path, options: list[str], *, plugin: bool
+) -> None:
+    if plugin:
+        _manifest(tmp_path)
+    prefix = "commands" if plugin else ".claude/commands"
+    path = _write(tmp_path, f"{prefix}/bad<folder/commands/review.md")
+
+    exit_code, findings = _check(path, options)
+
+    assert exit_code == 1
+    assert any(issue["code"] == "CC002" and issue["severity"] == "error" for issue in findings), findings

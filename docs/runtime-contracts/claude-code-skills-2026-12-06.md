@@ -91,7 +91,12 @@ fixer rewrites those values. Valid tool lists and multiline text survive
 from the filename and colon-separated subdirectories, or from manifest map
 keys for mapped source files. CC002 diagnoses refused local invocation names
 without applying the skill-only `synced` reservation. Nested command filters
-and nested slash references are covered by public CLI regressions. NR001
+and nested slash references are covered by public CLI regressions. Context
+priority and direct command-subdirectory scans use established `.claude` or
+plugin roots. Bare collections retain legacy skill/agent classification:
+an absolute ancestor named `commands` does not prove their installed owner.
+Without a known root, command name checks inspect the basename and do not
+invent a namespace or total invocation length from absolute ancestry. NR001
 remains a Skilllint reference-resolution opinion, not a sourced Claude load
 error.
 
