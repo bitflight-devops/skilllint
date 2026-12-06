@@ -48,7 +48,8 @@ def _issue_text(target: Path, issue: ValidationIssue) -> str:
         if source.end is not None:
             location += f"-{source.end.line}:{source.end.column}"
     field = f"{issue.field}: " if issue.field else ""
-    text = f"{location}: {issue.severity}[{issue.code}] {field}{issue.message}"
+    scope = f" [{issue.platform}]" if issue.platform else ""
+    text = f"{location}: {issue.severity}[{issue.code}]{scope} {field}{issue.message}"
     if issue.suggestion:
         text += f"\nSuggestion: {issue.suggestion}"
     if issue.docs_url:

@@ -18,12 +18,12 @@ def adapters() -> dict:
 
 
 def _codes(path: Path, adapters: dict) -> list[str]:
-    """Return emitted rule codes in validator order."""
-    return [violation["code"] for violation in validate_file(path, adapters, platform_override="claude_code")]
+    """Return unfiltered findings, including portable conformance exactly once."""
+    return [violation["code"] for violation in validate_file(path, adapters)]
 
 
 def test_invalid_skill_name_has_one_fm010_finding(tmp_path: Path, adapters: dict) -> None:
-    """Malformed skill names have FM010 as their sole syntax finding."""
+    """Portable name syntax has FM010 as its sole syntax finding."""
     skill_dir = tmp_path / "bad-name"
     skill_dir.mkdir()
     skill_md = skill_dir / "SKILL.md"
@@ -35,7 +35,7 @@ def test_invalid_skill_name_has_one_fm010_finding(tmp_path: Path, adapters: dict
 
 
 def test_valid_name_in_wrong_directory_has_only_directory_finding(tmp_path: Path, adapters: dict) -> None:
-    """A valid name in a mismatched directory has no syntax duplicate."""
+    """Portable directory matching has no duplicate syntax finding."""
     skill_dir = tmp_path / "wrong-directory"
     skill_dir.mkdir()
     skill_md = skill_dir / "SKILL.md"
@@ -46,7 +46,7 @@ def test_valid_name_in_wrong_directory_has_only_directory_finding(tmp_path: Path
 
 
 def test_missing_description_has_only_fm001_finding(tmp_path: Path, adapters: dict) -> None:
-    """A missing description is reported only by FM001."""
+    """Portable missing-description conformance is reported only by FM001."""
     skill_dir = tmp_path / "missing-description"
     skill_dir.mkdir()
     skill_md = skill_dir / "SKILL.md"

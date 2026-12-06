@@ -52,6 +52,7 @@ from pydantic import (
     FieldSerializationInfo,
     JsonValue,
     SkipValidation,
+    StrictStr,
     field_serializer,
     field_validator,
 )
@@ -164,6 +165,40 @@ class SkillFrontmatter(BaseModel):
         if isinstance(v, str) and "\n" in v:
             return " ".join(v.split())
         return v
+
+
+class ClaudeSkillFrontmatter(BaseModel):
+    """Claude Code's local skill metadata, distinct from AgentSkills packaging.
+
+    Source: https://code.claude.com/docs/en/skills.md#frontmatter-reference
+    All fields are optional. Unknown keys are ignored by Claude Code; the
+    profile's rules can suggest an exact supported spelling without forbidding
+    arbitrary extra data or applying the stricter upload/packaging schema.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    name: StrictStr | None = None
+    description: StrictStr | None = None
+    when_to_use: StrictStr | None = None
+    argument_hint: StrictStr | None = Field(None, alias="argument-hint")
+    arguments: StrictStr | list[StrictStr] | None = None
+    disable_model_invocation: bool | None = Field(None, alias="disable-model-invocation")
+    user_invocable: bool | None = Field(None, alias="user-invocable")
+    allowed_tools: StrictStr | list[StrictStr] | None = Field(None, alias="allowed-tools")
+    disallowed_tools: StrictStr | list[StrictStr] | None = Field(None, alias="disallowed-tools")
+    model: StrictStr | None = None
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    context: Literal["fork"] | None = None
+    agent: StrictStr | None = None
+    background: bool | None = None
+    hooks: dict[str, JsonValue] | None = None
+    paths: StrictStr | list[StrictStr] | None = None
+    shell: Literal["bash", "powershell"] | None = None
+    # Free-form YAML data: only the outer mapping shape is a Claude contract.
+    metadata: dict[object, object] | None = None
+    license: StrictStr | None = None
+    compatibility: StrictStr | None = Field(None, max_length=500)
 
 
 class CommandFrontmatter(BaseModel):

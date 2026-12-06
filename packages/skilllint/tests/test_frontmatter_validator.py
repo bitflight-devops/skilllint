@@ -428,7 +428,7 @@ class TestFrontmatterAutoFix:
             ("agents/tool-list.md", "disallowedTools"),
         ],
     )
-    def test_fix_normalizes_declared_tool_list_without_changing_unrelated_bytes(
+    def test_fix_preserves_claude_lists_and_normalizes_other_declared_tool_lists(
         self, cli_runner: CliRunner, tmp_path: Path, relative_path: str, field_name: str
     ) -> None:
         capability_file = tmp_path / relative_path
@@ -457,11 +457,17 @@ class TestFrontmatterAutoFix:
         assert "[FM007]" in check_result.stdout
         assert after_check_content == before
         assert first_fix_result.exit_code == 0
-        assert first_content == before.replace(
-            f"{field_name}:\n  - Read\n  - Grep\n".encode(), f"{field_name}: Read, Grep\n".encode()
-        )
+        if capability_file.name == "SKILL.md":
+            # The unfiltered portable profile can report its style opinion,
+            # but must not rewrite a list that Claude Code accepts verbatim.
+            assert first_content == before
+            assert "[FM007]" in after_first_check_result.stdout
+        else:
+            assert first_content == before.replace(
+                f"{field_name}:\n  - Read\n  - Grep\n".encode(), f"{field_name}: Read, Grep\n".encode()
+            )
+            assert "[FM007]" not in after_first_check_result.stdout
         assert after_first_check_result.exit_code == 0
-        assert "[FM007]" not in after_first_check_result.stdout
         assert second_fix_result.exit_code == 0
         assert capability_file.read_bytes() == first_content
 

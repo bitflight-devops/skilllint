@@ -44,7 +44,7 @@ Status = Literal["passed", "failed"]
 
 
 class IssueShape(Strict):
-    """``ValidationIssue`` as the brief says it is emitted: all seven keys, always."""
+    """Legacy issue fields plus optional additive harness attribution."""
 
     field: str
     severity: Literal["error", "warning", "info"]
@@ -53,6 +53,7 @@ class IssueShape(Strict):
     line: int | None
     suggestion: str | None
     docs_url: str | None
+    platform: str | None = None
 
 
 class ValidatorShape(Strict):

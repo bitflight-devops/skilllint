@@ -143,7 +143,8 @@ def component_paths_from_plugin_document(raw: object) -> tuple[str, ...]:
         return ()
     paths: list[str] = []
     for field in COMPONENT_PATH_FIELDS:
-        references = component_references_from_raw(raw.get(field))
+        kind = "commands" if field == "commands" else "agents" if field == "agents" else "skills"
+        references = component_references_from_raw(raw.get(field), kind)
         if references is not None:
             paths.extend(reference.path for reference in references)
     return tuple(paths)

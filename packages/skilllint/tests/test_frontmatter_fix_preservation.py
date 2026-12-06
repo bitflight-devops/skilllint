@@ -168,7 +168,7 @@ def test_name_and_tool_fixes_preserve_unrelated_nulls_and_body(tmp_path: Path, n
     assert fixed.endswith("---\n\n\nBody.\n")
 
 
-def test_cli_fix_reports_only_changed_fields_and_preserves_nulls(cli_runner: CliRunner, tmp_path: Path) -> None:
+def test_cli_fix_preserves_accepted_claude_multiline_fields_and_nulls(cli_runner: CliRunner, tmp_path: Path) -> None:
     path = tmp_path / "sample" / "SKILL.md"
     path.parent.mkdir()
     source = (
@@ -185,12 +185,12 @@ def test_cli_fix_reports_only_changed_fields_and_preserves_nulls(cli_runner: Cli
     assert text is not None
     assert _safe_load_yaml(text) == {
         "name": "sample",
-        "description": "Use this when testing.",
+        "description": "Use this\nwhen testing.\n",
         "model": None,
         "extension-mode": None,
     }
-    assert [fix["description"] for fix in response["fixes"]] == ["Normalized multiline description to single line"]
-    assert all(fix["codes"] == ["FM004"] for fix in response["fixes"])
+    assert response["fixes"] == []
+    assert path.read_text(encoding="utf-8") == source
     first = path.read_bytes()
     second_result = cli_runner.invoke(app, ["check", str(path), "--fix", "--json"])
     assert second_result.exit_code == 0, second_result.output

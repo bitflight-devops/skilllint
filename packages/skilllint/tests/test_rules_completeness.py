@@ -222,6 +222,7 @@ class TestFixableRulesHaveWorkingFixers:
     # because NameFormatValidator does the actual repair while FrontmatterValidator
     # remains FM010's sole reporter (see NameFormatValidator's docstring).
     _FIXABLE_VALIDATORS: ClassVar[dict[str, tuple[type, ...]]] = {
+        "CC002": (NameFormatValidator,),
         "FM004": (FrontmatterValidator,),
         "FM007": (FrontmatterValidator,),
         "FM009": (FrontmatterValidator,),
@@ -230,7 +231,7 @@ class TestFixableRulesHaveWorkingFixers:
         "HK005": (HookValidator,),
     }
 
-    def test_exactly_six_rules_are_fixable(self) -> None:
+    def test_declared_fixable_rules_have_exact_validator_mapping(self) -> None:
         """Pin the exact fixable set so a future session cannot silently add one without a validator mapping."""
         fixable_ids = sorted(rule_id for rule_id, entry in RULE_REGISTRY.items() if entry.fixable)
         assert fixable_ids == sorted(self._FIXABLE_VALIDATORS)

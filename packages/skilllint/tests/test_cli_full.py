@@ -82,9 +82,7 @@ def test_full_status_and_findings_match_legacy_json(tmp_path, args):
 def test_full_fix_and_record_collect_once(tmp_path, monkeypatch, extension):
     path = tmp_path / "fixme/SKILL.md"
     path.parent.mkdir()
-    path.write_text(
-        "---\nname: fixme\ndescription: Use when testing full reports.\ntools:\n  - Read\n  - Grep\n---\nBody.\n"
-    )
+    path.write_text("---\nname: fixme\ndescription: Use when: testing full reports.\n---\nBody.\n")
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".git").mkdir()
     collect = Mock(wraps=plugin_validator.collect_validation_results)
@@ -96,7 +94,7 @@ def test_full_fix_and_record_collect_once(tmp_path, monkeypatch, extension):
     )
     assert result.exit_code == 0, result.output
     assert collect.call_count == 1
-    assert "  - Read" not in path.read_text()
+    assert "description: Use when:" not in path.read_text()
     assert "fixed" in result.stdout
     assert "fixed" in recording.read_text()
 

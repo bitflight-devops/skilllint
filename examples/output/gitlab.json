@@ -1,8 +1,8 @@
 [
   {
-    "description": "name: Must use lowercase letters, numbers, and hyphens only\nSuggestion: Use format: lowercase-with-hyphens\nHelp: skilllint rule FM010",
-    "check_name": "FM010",
-    "fingerprint": "f89eacb55aa9a93d863c400b15ca43beb7a363bf37cdda180f6a5f4909b10cad",
+    "description": "[claude-code] name: Claude Code does not load this skill: its name uses the reserved anthropic-skills namespace\nSuggestion: Choose a name outside the reserved anthropic-skills namespace\nHelp: skilllint rule CC002",
+    "check_name": "CC002",
+    "fingerprint": "68f722519407733bdbd47f39ef6ef69281d4f3a841634e620be5eef46f44b1c1",
     "severity": "major",
     "location": {
       "path": "examples/output/fixtures/demo-skill/SKILL.md",

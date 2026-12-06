@@ -35,13 +35,14 @@ def _coerce_validation_issues(issues: list[ValidationIssue]) -> list[ValidationI
 class DescriptionValidator:
     """Validate description-field quality for capability frontmatter."""
 
-    def __init__(self, file_type: FileType = FileType.SKILL) -> None:
+    def __init__(self, file_type: FileType = FileType.SKILL, platform: str | None = None) -> None:
         """Initialize with the capability file type.
 
         Args:
             file_type: File type used to scope SK004/SK005 checks.
         """
         self.file_type = file_type
+        self.platform = platform
 
     def validate(self, path: Path) -> ValidationResult:
         """Validate description quality.
@@ -99,6 +100,10 @@ class DescriptionValidator:
             description: Frontmatter description value.
             warnings: Mutable warning sink.
         """
+        if self.platform in {"claude-code", "claude_code"} and self.file_type == FileType.SKILL:
+            # CC005 owns Claude's combined listing/default cap. Portable SK004
+            # and SK005 retain their separate standard/style profile.
+            return
         frontmatter: dict[str, object] = {
             "description": description,
             "disable-model-invocation": data.get("disable-model-invocation"),

@@ -37,21 +37,21 @@ def test_explicit_shared_skill_findings_are_declared_by_adapter(tmp_path: Path, 
 def test_claude_runtime_consumes_its_declaration_instead_of_type_branching(tmp_path: Path) -> None:
     """Changing Claude's declaration changes actual output from the same pipeline."""
 
-    class AsOnlyClaude(ClaudeCodeAdapter):
+    class MetadataOnlyClaude(ClaudeCodeAdapter):
         def applicable_rules(self) -> set[str]:
-            return {"AS"}
+            return {"CC"}
 
     skill = tmp_path / "skills" / "routing-contract" / "SKILL.md"
     skill.parent.mkdir(parents=True)
-    skill.write_text("---\ndescription: short\n---\n# Routing contract\n\n[missing](missing.md)\n")
-    adapter = AsOnlyClaude()
+    skill.write_text("---\ncontext: invalid\n---\n# Routing contract\n\n[missing](missing.md)\n")
+    adapter = MetadataOnlyClaude()
 
     violations = validate_file(skill, {adapter.id(): adapter}, platform_override=adapter.id())
     codes = {str(violation["code"]) for violation in violations}
 
-    assert "AS001" in codes
+    assert "CC001" in codes
     assert codes
-    assert all(code.startswith("AS") for code in codes)
+    assert all(code.startswith("CC") for code in codes)
     assert ClaudeCodeAdapter().applicable_rules() == {ALL_RULE_SERIES}
 
 

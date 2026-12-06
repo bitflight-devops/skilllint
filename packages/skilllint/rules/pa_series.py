@@ -270,6 +270,7 @@ def _ingest_agent_frontmatter_for_pa001(
     _PA001_CODE,
     severity="error",
     category="plugin",
+    platforms=["claude-code"],
     authority={"origin": "anthropic.com", "reference": _DOCS_SUBAGENTS_PLUGIN_SCOPE},
 )
 def check_pa001(path: Path) -> ValidationResult:
@@ -319,7 +320,7 @@ def check_pa001(path: Path) -> ValidationResult:
     plugin_hooks_events = ingest_plugin_hook_event_names(plugin_dir / "hooks" / "hooks.json")
     plugin_mcp_servers = ingest_plugin_level_mcp_server_names(plugin_dir)
 
-    for agent_md in sorted(agents_dir.glob("*.md")):
+    for agent_md in sorted(agents_dir.rglob("*.md")):
         if not agent_md.is_file() or agent_md.name in FRONTMATTER_EXEMPT_FILENAMES:
             continue
         content = agent_md.read_text(encoding="utf-8")

@@ -1,1 +1,1 @@
-::error file=examples/output/fixtures/demo-skill/SKILL.md,line=2,col=1,endColumn=4,title=FM010::name: Must use lowercase letters, numbers, and hyphens only%0ASuggestion: Use format: lowercase-with-hyphens%0AHelp: skilllint rule FM010
+::error file=examples/output/fixtures/demo-skill/SKILL.md,line=2,col=1,endColumn=4,title=CC002 [claude-code]::name: Claude Code does not load this skill: its name uses the reserved anthropic-skills namespace%0ASuggestion: Choose a name outside the reserved anthropic-skills namespace%0AHelp: skilllint rule CC002

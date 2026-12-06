@@ -242,7 +242,7 @@ class TestPluginFilterTypeMap:
     """Tests for the PLUGIN_FILTER_TYPE_MAP constant.
 
     Strategy: verify required keys exist, patterns match specification, and
-    no pattern uses ** recursion (which would allow crossing skill boundaries).
+    patterns stay anchored to their component directory, preserving skill boundaries.
     """
 
     def test_contains_agents_key(self) -> None:
@@ -273,14 +273,14 @@ class TestPluginFilterTypeMap:
         assert "commands" in PLUGIN_FILTER_TYPE_MAP
 
     def test_agents_pattern_is_root_only(self) -> None:
-        """PLUGIN_FILTER_TYPE_MAP['agents'] uses the root-only glob agents/*.md.
+        """PLUGIN_FILTER_TYPE_MAP['agents'] recurses only inside the root agents directory.
 
         Tests: agents pattern value
         How: equality check
         Why: Plugin agent discovery must not recurse into skills/*/agents/ to
              avoid matching skill-internal agent definitions
         """
-        assert PLUGIN_FILTER_TYPE_MAP["agents"] == "agents/*.md"
+        assert PLUGIN_FILTER_TYPE_MAP["agents"] == "agents/**/*.md"
 
     def test_skills_pattern_is_root_only(self) -> None:
         """PLUGIN_FILTER_TYPE_MAP['skills'] uses the root-only glob skills/*/SKILL.md.
@@ -292,25 +292,19 @@ class TestPluginFilterTypeMap:
         assert PLUGIN_FILTER_TYPE_MAP["skills"] == "skills/*/SKILL.md"
 
     def test_commands_pattern_is_root_only(self) -> None:
-        """PLUGIN_FILTER_TYPE_MAP['commands'] uses the root-only glob commands/*.md.
+        """PLUGIN_FILTER_TYPE_MAP['commands'] recurses only inside the root commands directory.
 
         Tests: commands pattern value
         How: equality check
-        Why: Plugin command discovery must not recurse into subdirectories
+        Why: Claude Code supports command subdirectory namespaces
         """
-        assert PLUGIN_FILTER_TYPE_MAP["commands"] == "commands/*.md"
+        assert PLUGIN_FILTER_TYPE_MAP["commands"] == "commands/**/*.md"
 
     @pytest.mark.parametrize("key", ["agents", "skills", "commands"])
-    def test_no_pattern_uses_double_star_recursion(self, key: str) -> None:
-        """No PLUGIN_FILTER_TYPE_MAP pattern uses ** recursion.
-
-        Tests: absence of ** in all plugin filter patterns
-        How: Check each pattern string for the ** glob operator
-        Why: Recursive globs in plugin filter patterns would match files inside
-             nested skill directories, violating the plugin boundary contract
-        """
+    def test_patterns_are_anchored_to_component_directory(self, key: str) -> None:
+        """Component globs never begin outside the root component directory."""
         pattern = PLUGIN_FILTER_TYPE_MAP[key]
-        assert "**" not in pattern, f"Pattern for {key!r} ({pattern!r}) must not use ** recursion"
+        assert pattern.startswith(f"{key}/")
 
 
 class TestPluginManifest:
@@ -571,14 +565,8 @@ class TestDiscoverProviderPaths:
         # Assert
         assert tmp_path / "agents" / "subdir" / "nested-agent.md" in result
 
-    def test_does_not_discover_commands(self, tmp_path: Path) -> None:
-        """Provider path discovery does not include files from commands/.
-
-        Tests: _discover_provider_paths — commands/ directory excluded
-        How: Create commands/something.md, call function, assert path absent
-        Why: The function only globs agents/**/*.md; commands/ is a distinct concept
-             and must not be mixed into the provider agent list
-        """
+    def test_discovers_commands(self, tmp_path: Path) -> None:
+        """Provider commands remain supported alongside skills and agents."""
         # Arrange
         (tmp_path / "commands").mkdir()
         (tmp_path / "commands" / "something.md").write_text("# Cmd")
@@ -587,7 +575,7 @@ class TestDiscoverProviderPaths:
         result = _discover_provider_paths(tmp_path)
 
         # Assert
-        assert tmp_path / "commands" / "something.md" not in result
+        assert tmp_path / "commands" / "something.md" in result
 
     def test_empty_provider_directory_returns_empty_list(self, tmp_path: Path) -> None:
         """A provider directory with no agents/ subdirectory returns an empty list.
@@ -1076,15 +1064,8 @@ class TestIntegrationContextAwareDiscovery:
         # Assert
         assert tmp_path / "skills" / "my-skill" / "agents" / "helper.md" in expanded
 
-    def test_provider_scan_discovers_only_agents(self, tmp_path: Path) -> None:
-        """Provider dir scan returns agents/**/*.md and excludes other directories.
-
-        Tests: _discover_validatable_paths — full pipeline for PROVIDER context
-        How: Create a .claude dir with agents/ and commands/; assert agents found,
-             commands absent
-        Why: Provider-level discovery is scoped exclusively to agents/**/*.md;
-             commands are a distinct concept and must not be mixed into the agent list
-        """
+    def test_provider_scan_discovers_agents_and_commands(self, tmp_path: Path) -> None:
+        """Provider scans include both agent and legacy command definitions."""
         # Arrange
         provider_dir = tmp_path / ".claude"
         (provider_dir / "agents").mkdir(parents=True)
@@ -1097,7 +1078,7 @@ class TestIntegrationContextAwareDiscovery:
 
         # Assert
         assert provider_dir / "agents" / "my-agent.md" in result
-        assert provider_dir / "commands" / "cmd.md" not in result
+        assert provider_dir / "commands" / "cmd.md" in result
 
     def test_bare_dir_with_nested_plugin_excludes_skill_internal_agents(self, tmp_path: Path) -> None:
         """In BARE context, nested plugin discovery honours plugin boundary rules.
@@ -1129,9 +1110,9 @@ class TestIntegrationContextAwareDiscovery:
 
         Tests: _discover_validatable_paths — BARE context delegates to provider discovery
         How: Create a BARE dir containing a nested .claude/ with agents/ and commands/;
-             assert agents present, commands absent
+             assert agents and commands present
         Why: The BARE dispatcher must invoke _discover_provider_paths for nested provider
-             dirs, which scopes discovery to agents/**/*.md only and excludes commands
+             dirs, which includes the supported agent and command locations
         """
         # Arrange
         provider = tmp_path / ".claude"
@@ -1145,7 +1126,7 @@ class TestIntegrationContextAwareDiscovery:
 
         # Assert
         assert provider / "agents" / "my-agent.md" in result
-        assert provider / "commands" / "cmd.md" not in result
+        assert provider / "commands" / "cmd.md" in result
 
     def test_bare_context_skips_provider_inside_plugin_tree(self, tmp_path: Path) -> None:
         """Q2: provider dir nested inside a plugin tree is skipped — plugin takes precedence.

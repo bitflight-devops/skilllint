@@ -1,8 +1,9 @@
-[1;31merror[FM010][0m[1;39m: [0m[1;31mname: [0m[1;39mMust use lowercase letters, numbers, and hyphens only[0m
+[1;31merror[CC002][0m[1;39m [claude-code][0m[1;39m: [0m[1;31mname: [0m[1;39mClaude Code does not load this skill: its name uses the reserved [0m
+[1;39manthropic-skills namespace[0m
 [34m --> examples/output/fixtures/demo-skill/SKILL.md:2:1[0m
 [34m  |[0m
-[34m2 | [0m[39mname: Bad Name[0m
+[34m2 | [0m[39mname: anthropic-skills[0m
 [34m  | [0m[1;31m^^^^[0m
 [34m  |[0m
-[1;36mhelp: [0m[1;39mUse format: lowercase-with-hyphens[0m
-[2;36mdocs: skilllint rule FM010[0m
+[1;36mhelp: [0m[1;39mChoose a name outside the reserved anthropic-skills namespace[0m
+[2;36mdocs: skilllint rule CC002[0m

@@ -231,7 +231,7 @@ def test_committed_concise_examples_match_real_cli_twice():
     assert first == capture.capture_concise()
     assert first.endswith(b"\n")
     assert len(first.splitlines()) == 1
-    assert b"examples/output/fixtures/demo-skill/SKILL.md:2:1: error[FM010] name:" in first
+    assert b"examples/output/fixtures/demo-skill/SKILL.md:2:1: error[CC002] [claude-code] name:" in first
     assert b"\x1b" not in first
     assert capture.canonical_line_endings((capture.OUTPUT / "concise.txt").read_bytes()) == (
         capture.canonical_line_endings(first)
@@ -275,7 +275,7 @@ def test_gitlab_preview_and_raw_report_match_real_cli_twice():
     assert raw == capture.capture_gitlab()
     findings = json.loads(raw)
     assert len(findings) == 1
-    assert findings[0]["check_name"] == "FM010"
+    assert findings[0]["check_name"] == "CC002"
     assert findings[0]["location"] == {"path": "examples/output/fixtures/demo-skill/SKILL.md", "lines": {"begin": 2}}
     assert not raw.startswith(b"\xef\xbb\xbf")
     assert b"\x1b" not in raw
@@ -305,7 +305,7 @@ def test_junit_preview_and_raw_report_match_real_cli_twice():
     assert svg == capture.render_junit(raw)
     root = ET.fromstring(svg)
     visible = "".join(root.itertext()).replace("\N{NO-BREAK SPACE}", " ")
-    assert "error[FM010]" in visible
+    assert "error[CC002]" in visible
     assert capture.canonical_line_endings(
         (capture.OUTPUT / "junit.xml").read_bytes()
     ) == capture.canonical_line_endings(raw)
@@ -318,13 +318,13 @@ def test_full_capture_replays_real_colours_and_matches_twice():
     raw = capture.capture_full()
     assert raw == capture.capture_full()
     assert b"\x1b[" in raw
-    assert b"error[FM010]" in raw
-    assert b"name: Bad Name" in raw
+    assert b"error[CC002]" in raw
+    assert b"name: anthropic-skills" in raw
     assert b"^^^^" in raw
     svg = capture.render_full(raw)
     assert svg == capture.render_full(raw)
     visible = "".join(ET.fromstring(svg).itertext()).replace("\N{NO-BREAK SPACE}", " ")
-    assert "error[FM010]" in visible
+    assert "error[CC002]" in visible
     assert "help:" in visible
     assert "docs:" in visible
     root = ET.fromstring(svg)
