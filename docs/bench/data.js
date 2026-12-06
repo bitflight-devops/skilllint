@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1793932533747,
+  "lastUpdate": 1796565958685,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -545,6 +545,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 464.293,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "9998b782bffbe3a2239e79d3ac5117bed728683b",
+          "message": "Merge pull request #383 from bitflight-devops/fix/claude-skill-rule-coverage\n\nfix: compare harness contracts and audit Claude skill rules",
+          "timestamp": "2026-12-06T13:59:30Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/9998b782bffbe3a2239e79d3ac5117bed728683b"
+        },
+        "date": 1796565958027,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 20128.702,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 20512.451,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 21109.374,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 48.8,
             "unit": "files/s"
           }
         ]
