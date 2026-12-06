@@ -1,0 +1,142 @@
+{
+  "retrieved_utc": "2026-12-06T12:05:21.851531+00:00",
+  "reviewed_base_commit": "ba8f1e90bfc6920bd4114dcf855698eccea1cb17",
+  "description": "Frozen authority capture identities for the 2026-12-06 Claude skill rule review. Full downloaded text was retained in the task audit artifact. Source hashes identify reviewed bytes, not a runtime execution guarantee.",
+  "sources": [
+    {
+      "url": "https://code.claude.com/docs/en/skills.md",
+      "sha256": "365178ccb761a8dd93ef2b23b5299ac8c3def88430895d74a1fd01423317ccd8",
+      "bytes": 112240
+    },
+    {
+      "url": "https://code.claude.com/docs/en/hooks.md",
+      "sha256": "d06f1bbe0e142dd42488018f77fbcc423bce5643b81a454191edf095839b46f5",
+      "bytes": 299973
+    },
+    {
+      "url": "https://code.claude.com/docs/en/sub-agents.md",
+      "sha256": "de17da6fd2e1e615c2b5de0d32e7a6f0f87c2ad09c6e7ae794cdfef66e69d7bb",
+      "bytes": 114532
+    },
+    {
+      "url": "https://code.claude.com/docs/en/permissions.md",
+      "sha256": "c5933b08e39b9ddec53cbab0b24434e60c0c1d1918759c84893479e4509ff092",
+      "bytes": 94872
+    },
+    {
+      "url": "https://code.claude.com/docs/en/permission-modes.md",
+      "sha256": "faec43cec09e86a365a72bfdce8b3b1a7cc26c012c41204c45c1b2af07af4eed",
+      "bytes": 122148
+    },
+    {
+      "url": "https://code.claude.com/docs/en/model-config.md",
+      "sha256": "f996d6bebbe1734f154f29c94a9937b6a6d88a79a65df2398cebadac148f2a4f",
+      "bytes": 142452
+    },
+    {
+      "url": "https://code.claude.com/docs/en/memory.md",
+      "sha256": "eca68686e3fa7509fd561db7c2c119355f8be94671a40dc57cbb8d5e84c6c4ad",
+      "bytes": 55301
+    },
+    {
+      "url": "https://code.claude.com/docs/en/settings.md",
+      "sha256": "cad06e15f5fdf90a0104b7a79c388777c638bbbbba20832d2944e5762957345c",
+      "bytes": 45534
+    },
+    {
+      "url": "https://code.claude.com/docs/en/settings-reference.md",
+      "sha256": "464bc07ae89240747bfcbf1eba0b1e496bdf98720e40dd974eff46c006255775",
+      "bytes": 474789
+    },
+    {
+      "url": "https://code.claude.com/docs/en/managed-settings.md",
+      "sha256": "826bd0541fca527f21240288894934b19bf49e6b66461d005b14e447aa2c7637",
+      "bytes": 68905
+    },
+    {
+      "url": "https://code.claude.com/docs/en/tools-reference.md",
+      "sha256": "35401e4abdb44548a5c2cf2db883a9166a8d3a9ec9703f1848f986c8810ca81a",
+      "bytes": 99388
+    },
+    {
+      "url": "https://code.claude.com/docs/en/env-vars.md",
+      "sha256": "94f40a90735f351675c5c3d99c4658820a3e6f0a34d57aab07500c94a656ce1b",
+      "bytes": 195721
+    },
+    {
+      "url": "https://code.claude.com/docs/en/commands.md",
+      "sha256": "2c474cb3acc67cb415107562cbaf9f468bd7b4b85e5ead21fd54bba6edd56336",
+      "bytes": 59998
+    },
+    {
+      "url": "https://code.claude.com/docs/en/errors.md",
+      "sha256": "7f1f93c57889419219422e9d398a334d5308e9347600e194f67287b77039f426",
+      "bytes": 657430
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/overview.md",
+      "sha256": "36825b056a315733a83b41da39b12c331cfe23f2f0bcd91ed1457ec5b0f8f9b1",
+      "bytes": 14453
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/components.md",
+      "sha256": "1a69469c59dad7fc255c0686cf63d9608f10be3ea6ec4ce58d1a97268d1c52c2",
+      "bytes": 38334
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/manifest-reference.md",
+      "sha256": "7b23d4eec809e10dc23a7c57eab48982a539a48fa5fd5b4fa8d83480cebf52df",
+      "bytes": 43839
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/loading.md",
+      "sha256": "7159bde8c585d5271f3eb33a7f95f18ff4ee6aef9e49b2a2327a313e08307806",
+      "bytes": 47950
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/host-marketplace.md",
+      "sha256": "83cfd066e15f6f329be8990e8e6ead98af9686941cb260b16c66017897d750e4",
+      "bytes": 39411
+    },
+    {
+      "url": "https://code.claude.com/docs/en/headless.md",
+      "sha256": "8ae2bae379081075de911ee56c486ee63c26dadc49255008129381c1ed4234f8",
+      "bytes": 40041
+    },
+    {
+      "url": "https://code.claude.com/docs/en/cli-reference.md",
+      "sha256": "500e4512f1a650b1a16b623ab346f6d9ddd0de801a317039124ea3cb1441084e",
+      "bytes": 53015
+    },
+    {
+      "url": "https://code.claude.com/docs/en/worktrees.md",
+      "sha256": "158d5c1ceff4a2d73bb86796df7fd94a7e8e73314d28127e0f70b21a16aeef42",
+      "bytes": 45461
+    },
+    {
+      "url": "https://code.claude.com/docs/en/agent-sdk/skills.md",
+      "sha256": "bc30319933ebedb5fac484a39afd485c37bda955f49e7f93190fa716dcc4c45e",
+      "bytes": 28254
+    },
+    {
+      "url": "https://code.claude.com/docs/en/mcp.md",
+      "sha256": "6c49c6d48f5e5e07051968231c9526958f75428cca8d217b4a4fb5279d90ae1f",
+      "bytes": 188913
+    },
+    {
+      "url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices.md",
+      "sha256": "cb3f49125d6716342b369145655ec8a129a2baeaff3dd56b3087758f9674bd54",
+      "bytes": 42405
+    },
+    {
+      "url": "https://agentskills.io/specification.md",
+      "sha256": "bf4137a702014f82a022de532e597c5f92ea86fb53fe29ea27bee3bbc1d19738",
+      "bytes": 7685
+    },
+    {
+      "url": "https://code.claude.com/docs/en/debug-your-config.md",
+      "sha256": "f421f91bcd8cf922aeb282c3cbe7c1e1eee408c0a84f58c3751bd83072e121d1",
+      "bytes": 19304
+    }
+  ]
+}

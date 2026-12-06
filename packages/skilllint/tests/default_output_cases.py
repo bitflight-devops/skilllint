@@ -248,8 +248,12 @@ def empty_workspace(_sandbox: Sandbox, _endpoints: Endpoints) -> None:
 
 
 def renamed_folder_workspace(sandbox: Sandbox, _endpoints: Endpoints) -> None:
-    """Build a skill folder whose double hyphen makes ``--fix`` rename the folder."""
-    _write(sandbox.case, "violations--1/SKILL.md", _FIXABLE_SKILL.replace("fixme", "violations--1"))
+    """Build a local skill folder whose refused zero-width character is repaired."""
+    _write(
+        sandbox.case,
+        ".claude/skills/violations\u200b-1/SKILL.md",
+        _FIXABLE_SKILL.replace("fixme", "violations\u200b-1"),
+    )
 
 
 def docs_cached(*, age: timedelta, content: str, offline: bool = False) -> Callable[[Sandbox, Endpoints], None]:
@@ -398,7 +402,7 @@ _CHECK_RECORD_CASES: Final = (
 _CHECK_DEFECT_CASES: Final = (
     Case(
         "check-fix-renames-folder-then-crashes",
-        ("check", "violations--1/SKILL.md", "--fix"),
+        ("check", ".claude/skills/violations\u200b-1/SKILL.md", "--fix"),
         setup=renamed_folder_workspace,
         normalisers=_TB,
     ),

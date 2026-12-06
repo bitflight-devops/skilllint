@@ -191,6 +191,8 @@ class FullReporter:
         """Print literal diagnostic data and only verified source highlighting."""
         color = _COLORS[issue.severity]
         title = Text(f"{issue.severity}[{issue.code}]", style=color)
+        if issue.platform:
+            title.append(f" [{_single_line(issue.platform)}]", style="default")
         title.append(": ", style="default")
         if issue.field:
             title.append(_single_line(issue.field) + ": ", style="bold")

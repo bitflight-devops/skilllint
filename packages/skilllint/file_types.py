@@ -40,9 +40,10 @@ class FileType(StrEnum):
     @staticmethod
     def _is_plugin_scoped_unknown(path: Path, plugin_root: Path) -> bool:
         """Return whether a plugin-scoped path is skill-internal."""
-        if "agents" in path.parts and path.parent != plugin_root / "agents":
+        relative_parts = path.relative_to(plugin_root).parts
+        if "agents" in relative_parts and relative_parts[0] != "agents":
             return True
-        return bool("commands" in path.parts and path.parent != plugin_root / "commands")
+        return bool("commands" in relative_parts and relative_parts[0] != "commands")
 
     @staticmethod
     def _manifest_declared_type(path: Path) -> FileType | None:
@@ -54,7 +55,8 @@ class FileType(StrEnum):
             if manifest is None:
                 continue
             for field_name, file_type in (("agents", FileType.AGENT), ("commands", FileType.COMMAND)):
-                for reference in component_references_from_raw(manifest.get(field_name)) or ():
+                kind = "commands" if field_name == "commands" else "agents"
+                for reference in component_references_from_raw(manifest.get(field_name), kind) or ():
                     target = reference.resolve_target(plugin_root)
                     if target is not None and (path == target or (target.is_dir() and path.parent == target)):
                         return file_type

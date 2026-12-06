@@ -36,7 +36,11 @@ def test_invalid_cursor_frontmatter_reports_findings(tmp_path: Path, content: st
     assert [issue["code"] for issue in violations] == [code]
     assert message in violations[0]["message"]
     for override in (None, "cursor"):
-        assert validate_file(rule, {"cursor": adapter}, platform_override=override) == violations
+        routed = validate_file(rule, {"cursor": adapter}, platform_override=override)
+        assert [
+            {key: actual[key] for key in original} for original, actual in zip(violations, routed, strict=True)
+        ] == violations
+        assert all(issue["platform"] == "cursor" for issue in routed)
 
     result = CliRunner().invoke(app, ["check", str(rule), "--platform", "cursor", "--json"])
     assert result.exit_code == 1, result.output
@@ -108,7 +112,7 @@ def test_cursor_colon_recovery_continues_validation(tmp_path: Path, key: str, co
 def test_skill_yaml_failures_remain_structured_across_platforms(
     tmp_path: Path, platform: str | None, frontmatter: str, code: str
 ) -> None:
-    """The existing skill parser still diagnoses unrecoverable input on every route."""
+    """Portable failures and Claude metadata fallback remain structured."""
     skill = tmp_path / "valid-skill" / "SKILL.md"
     skill.parent.mkdir()
     skill.write_text(f"---\n{frontmatter}")
@@ -118,17 +122,17 @@ def test_skill_yaml_failures_remain_structured_across_platforms(
 
     result = CliRunner().invoke(app, args)
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == (0 if platform == "claude_code" else 1), result.output
     response = CheckResponse.model_validate_json(result.stdout)
     issues = [issue for file in response.files for validator in file.validators for issue in validator.issues]
-    assert code in {issue.code for issue in issues}
+    assert ("CC001" if platform == "claude_code" else code) in {issue.code for issue in issues}
     assert "Traceback" not in result.output
 
 
 @pytest.mark.parametrize("platform", [None, "claude_code", "cursor", "codex"])
 def test_skill_colon_recovery_keeps_field_validation(tmp_path: Path, platform: str | None) -> None:
-    """Recovery still allows subsequent schema validation to identify a bad field."""
-    content = "---\nname: valid-skill\ndescription: Use this: when needed\ncontext: invalid\n---\nBody.\n"
+    """Portable recovery validates fields; Claude reports ignored malformed metadata."""
+    content = "---\nname: valid-skill\ndescription: Use this: when needed\nmetadata: not-a-map\n---\nBody.\n"
     skill = tmp_path / "valid-skill" / "SKILL.md"
     skill.parent.mkdir()
     skill.write_text(content)
@@ -138,11 +142,15 @@ def test_skill_colon_recovery_keeps_field_validation(tmp_path: Path, platform: s
 
     result = CliRunner().invoke(app, args)
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == (0 if platform == "claude_code" else 1), result.output
     response = CheckResponse.model_validate_json(result.stdout)
     issues = [issue for file in response.files for validator in file.validators for issue in validator.issues]
     assert ("FM009", "description") in {(issue.code, issue.field) for issue in issues}
-    assert ("FM006", "context") in {(issue.code, issue.field) for issue in issues}
+    if platform == "claude_code":
+        assert "CC001" in {issue.code for issue in issues}
+        assert "FM005" not in {issue.code for issue in issues}
+    else:
+        assert ("FM005", "metadata") in {(issue.code, issue.field) for issue in issues}
     assert skill.read_text() == content
 
 

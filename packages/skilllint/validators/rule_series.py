@@ -17,7 +17,7 @@ from skilllint.rule_registry import rule_reference
 from skilllint.rules.as_series import run_as_series
 from skilllint.rules.lk_series import check_lk001
 from skilllint.rules.nr_series import check_nr001, check_nr002
-from skilllint.rules.pd_series import check_pd001, check_pd002, check_pd003
+from skilllint.rules.pd_series import check_pd001, check_pd002, check_pd003, check_pd004, check_pd005, check_pd006
 from skilllint.source_location import SourceLocation
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD
 
@@ -32,6 +32,7 @@ class ProgressiveDisclosureValidator:
             Passing result with PD-series informational findings.
         """
         info = check_pd001(path) + check_pd002(path) + check_pd003(path)
+        info.extend(check_pd004(path) + check_pd005(path) + check_pd006(path))
         return ValidationResult(passed=True, errors=[], warnings=[], info=info)
 
     def can_fix(self) -> bool:

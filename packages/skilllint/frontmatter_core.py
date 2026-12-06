@@ -52,10 +52,13 @@ from pydantic import (
     FieldSerializationInfo,
     JsonValue,
     SkipValidation,
+    StrictStr,
     field_serializer,
     field_validator,
 )
 
+from skilllint._spec_constants import MAX_COMPATIBILITY_LENGTH, MAX_NAME_LENGTH
+from skilllint.frontmatter_delimiters import frontmatter_boundary
 from skilllint.limits import DESCRIPTION_MAX_LENGTH
 
 if TYPE_CHECKING:
@@ -113,44 +116,36 @@ _ECMASCRIPT_TRIM_CHARS = (
 
 
 class SkillFrontmatter(BaseModel):
-    """Pydantic model for SKILL.md frontmatter validation.
+    """Portable Agent Skills frontmatter, with unrecognized extensions retained.
 
-    Source: .claude/skills/claude-skills-overview-2026/SKILL.md lines 52-67
+    Source: https://agentskills.io/specification.md#frontmatter
+    The six standard fields belong here. Harness-specific extension shapes
+    belong to their own models, such as ClaudeSkillFrontmatter.
     """
 
     model_config = ConfigDict(extra="allow")
 
-    name: str | None = Field(None, max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
+    name: StrictStr | None = Field(None, max_length=MAX_NAME_LENGTH, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
     # agentskills.io/specification.md: description Required=Yes, max 1024 chars, non-empty
-    description: str = Field(min_length=1, max_length=MAX_DESCRIPTION_LENGTH)
-    argument_hint: str | None = Field(None, alias="argument-hint")
-    allowed_tools: str | None = Field(None, alias="allowed-tools")
-    model: str | None = None
-    # No `skills` field: the agentskills.io specification defines exactly six
-    # SKILL.md properties (name, description, license, compatibility,
-    # metadata, allowed-tools) and `skills` is not among them -- it is
-    # documented only as subagent frontmatter (sub-agents.md). FM008 was
-    # deleted in #105 for asserting a `skills` shape on SKILL.md for the same
-    # reason. `model_config.extra = "allow"` still captures an authored
-    # `skills:` key untouched, with no CSV coercion of a YAML list -- the
-    # same silent-mutation concern #147 fixed on the agent side (#151).
-    context: Literal["fork"] | None = None
-    agent: str | None = None
-    user_invocable: bool | None = Field(None, alias="user-invocable")
-    disable_model_invocation: bool | None = Field(None, alias="disable-model-invocation")
-    hooks: dict[str, Any] | None = None
+    description: StrictStr = Field(min_length=1, max_length=MAX_DESCRIPTION_LENGTH)
+    license: StrictStr | None = None
+    # Specification: compatibility is 1 to 500 characters when provided;
+    # metadata maps string keys to string values; allowed-tools is a string.
+    compatibility: StrictStr | None = Field(None, min_length=1, max_length=MAX_COMPATIBILITY_LENGTH)
+    metadata: dict[StrictStr, StrictStr] | None = None
+    allowed_tools: StrictStr | None = Field(None, alias="allowed-tools")
 
-    @field_validator("allowed_tools", mode="before")
+    @field_validator("license", "compatibility", "metadata", "allowed_tools", mode="before")
     @classmethod
-    def normalize_comma_separated(cls, v: object) -> str | None:
-        """Convert YAML arrays to comma-separated strings.
+    def reject_provided_null(cls, value: object) -> object:
+        """Validate provided values while preserving absent optional defaults.
 
         Returns:
-            Normalized comma-separated string or None.
+            The non-null value for its declared string or mapping validation.
         """
-        if isinstance(v, list):
-            return ", ".join(str(x) for x in v)
-        return v if isinstance(v, str) else None
+        if value is None:
+            raise ValueError("Omit optional Agent Skills fields instead of setting them to null")
+        return value
 
     @field_validator("description", mode="before")
     @classmethod
@@ -164,6 +159,40 @@ class SkillFrontmatter(BaseModel):
         if isinstance(v, str) and "\n" in v:
             return " ".join(v.split())
         return v
+
+
+class ClaudeSkillFrontmatter(BaseModel):
+    """Claude Code's local skill metadata, distinct from AgentSkills packaging.
+
+    Source: https://code.claude.com/docs/en/skills.md#frontmatter-reference
+    All fields are optional. Unknown keys are ignored by Claude Code; the
+    profile's rules can suggest an exact supported spelling without forbidding
+    arbitrary extra data or applying the stricter upload/packaging schema.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    name: StrictStr | None = None
+    description: StrictStr | None = None
+    when_to_use: StrictStr | None = None
+    argument_hint: StrictStr | None = Field(None, alias="argument-hint")
+    arguments: StrictStr | list[StrictStr] | None = None
+    disable_model_invocation: bool | None = Field(None, alias="disable-model-invocation")
+    user_invocable: bool | None = Field(None, alias="user-invocable")
+    allowed_tools: StrictStr | list[StrictStr] | None = Field(None, alias="allowed-tools")
+    disallowed_tools: StrictStr | list[StrictStr] | None = Field(None, alias="disallowed-tools")
+    model: StrictStr | None = None
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    context: Literal["fork"] | None = None
+    agent: StrictStr | None = None
+    background: bool | None = None
+    hooks: dict[str, JsonValue] | None = None
+    paths: StrictStr | list[StrictStr] | None = None
+    shell: Literal["bash", "powershell"] | None = None
+    # Free-form YAML data: only the outer mapping shape is a Claude contract.
+    metadata: dict[object, object] | None = None
+    license: StrictStr | None = None
+    compatibility: StrictStr | None = Field(None, max_length=500)
 
 
 class CommandFrontmatter(BaseModel):
@@ -331,14 +360,11 @@ def extract_frontmatter(content: str) -> tuple[str | None, int, int]:
         Tuple of (frontmatter_text, start_line, end_line).
         Returns (None, 0, 0) if no valid frontmatter block is found.
     """
-    if not content.startswith("---"):
+    boundary = frontmatter_boundary(content)
+    if boundary is None:
         return None, 0, 0
 
-    end_match = re.search(r"\n---\s*\n", content[3:])
-    if not end_match:
-        return None, 0, 0
-
-    frontmatter_text = content[4 : end_match.start() + 3]
+    frontmatter_text = content[4 : boundary.metadata_end]
     start_line = 1
     end_line = frontmatter_text.count("\n") + 2
 

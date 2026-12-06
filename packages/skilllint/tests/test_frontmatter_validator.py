@@ -428,7 +428,7 @@ class TestFrontmatterAutoFix:
             ("agents/tool-list.md", "disallowedTools"),
         ],
     )
-    def test_fix_normalizes_declared_tool_list_without_changing_unrelated_bytes(
+    def test_fix_preserves_claude_lists_and_normalizes_other_declared_tool_lists(
         self, cli_runner: CliRunner, tmp_path: Path, relative_path: str, field_name: str
     ) -> None:
         capability_file = tmp_path / relative_path
@@ -453,16 +453,26 @@ class TestFrontmatterAutoFix:
         after_first_check_result = cli_runner.invoke(plugin_validator.app, ["check", str(capability_file)])
         second_fix_result = cli_runner.invoke(plugin_validator.app, ["check", "--fix", str(capability_file)])
 
-        assert check_result.exit_code == 0
-        assert "[FM007]" in check_result.stdout
         assert after_check_content == before
-        assert first_fix_result.exit_code == 0
-        assert first_content == before.replace(
-            f"{field_name}:\n  - Read\n  - Grep\n".encode(), f"{field_name}: Read, Grep\n".encode()
-        )
-        assert after_first_check_result.exit_code == 0
-        assert "[FM007]" not in after_first_check_result.stdout
-        assert second_fix_result.exit_code == 0
+        if capability_file.name == "SKILL.md":
+            # Shared portability requires a string. Claude accepts the list,
+            # so the comparative fix route leaves it for explicit review.
+            assert check_result.exit_code == 1
+            assert "[FM005]" in check_result.stdout
+            assert first_fix_result.exit_code == 1
+            assert first_content == before
+            assert "[FM005]" in after_first_check_result.stdout
+        else:
+            assert check_result.exit_code == 0
+            assert "[FM007]" in check_result.stdout
+            assert first_fix_result.exit_code == 0
+            assert first_content == before.replace(
+                f"{field_name}:\n  - Read\n  - Grep\n".encode(), f"{field_name}: Read, Grep\n".encode()
+            )
+            assert "[FM007]" not in after_first_check_result.stdout
+        expected_status = 1 if capability_file.name == "SKILL.md" else 0
+        assert after_first_check_result.exit_code == expected_status
+        assert second_fix_result.exit_code == expected_status
         assert capability_file.read_bytes() == first_content
 
     def test_autofix_yaml_array_to_csv(self, tmp_path: Path) -> None:
@@ -726,12 +736,12 @@ description: >-
         (
             """---
 description: Test
-tools:
+allowed-tools:
   - Read
 ---
 """,
-            "FM007",
-            True,  # FM007 is now a warning (runtime-accepted pattern)
+            "FM005",
+            False,  # Agent Skills requires allowed-tools to be a string.
         ),
         (
             """---
