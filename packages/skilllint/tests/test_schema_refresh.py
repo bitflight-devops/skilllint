@@ -13,6 +13,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 # Add scripts directory to path for imports
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -309,6 +311,28 @@ class TestProviderDiscovery:
 
 class TestRefreshProvider:
     """Tests for refresh_provider function."""
+
+    def test_version_bump_preserves_verified_provenance(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        provider_dir = tmp_path / "test"
+        provider_dir.mkdir()
+        original = {
+            "$id": "skilllint/schemas/test/v1.json",
+            "provenance": {
+                "authority_url": "https://example.com",
+                "last_verified": "2024-01-01",
+                "provider_id": "test",
+            },
+            "file_types": {"skill": {"x-audited": {"date": "2023-12-01", "source": "reviewed.md"}}},
+        }
+        (provider_dir / "v1.json").write_text(json.dumps(original), encoding="utf-8")
+        monkeypatch.setattr(rs, "SCHEMAS_DIR", tmp_path)
+
+        success, _message = rs.refresh_provider("test", dry_run=False, verbose=False)
+
+        assert success is True
+        generated = json.loads((provider_dir / "v2.json").read_text(encoding="utf-8"))
+        assert generated["provenance"] == original["provenance"]
+        assert generated["file_types"] == original["file_types"]
 
     def test_refresh_provider_invalid_provider_returns_failure(self) -> None:
         """refresh_provider returns failure for non-existent provider."""
