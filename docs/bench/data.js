@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796566380735,
+  "lastUpdate": 1796590252395,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -629,6 +629,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 47.487,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "dd90d070ae595766968f2735e44abb24ed2edab4",
+          "message": "Merge pull request #385 from bitflight-devops/fix/claude-command-runtime-parity\n\nfix: align legacy Claude commands with native skill contracts",
+          "timestamp": "2026-12-06T20:45:23Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/dd90d070ae595766968f2735e44abb24ed2edab4"
+        },
+        "date": 1796590251693,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 15449.111,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 15828.476,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 16335.495,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 63.24,
             "unit": "files/s"
           }
         ]
