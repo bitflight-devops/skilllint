@@ -129,7 +129,7 @@ def test_claude_optional_null_behavior_is_unchanged(tmp_path: Path, field: str) 
 @pytest.mark.parametrize("platform", [None, "claude-code", "codex", "cursor"])
 @pytest.mark.parametrize(
     ("relative", "extra", "code"),
-    [("agents/demo.md", "tools: [{name: Read}]", "FM007"), ("commands/demo.md", "context: invalid", "FM006")],
+    [("agents/demo.md", "tools: [{name: Read}]", "FM007"), ("commands/demo.md", "context: invalid", "CC001")],
 )
 def test_agent_and_command_metadata_findings_belong_to_claude(
     tmp_path: Path, platform: str | None, relative: str, extra: str, code: str
@@ -146,15 +146,23 @@ def test_agent_and_command_metadata_findings_belong_to_claude(
     if platform in {None, "claude-code"}:
         assert len(owned) == 1
         assert owned[0]["platform"] == "claude-code"
+        assert owned[0]["severity"] == "warning"
     else:
         assert status == 0
         assert owned == []
 
 
 @pytest.mark.parametrize("platform", [None, "claude-code", "codex", "cursor"])
-@pytest.mark.parametrize("relative", ["agents/demo.md", "commands/demo.md", "custom/deploy.md"])
+@pytest.mark.parametrize(
+    ("relative", "code", "severity"),
+    [
+        ("agents/demo.md", "FM002", "error"),
+        ("commands/demo.md", "CC001", "warning"),
+        ("custom/deploy.md", "CC001", "warning"),
+    ],
+)
 def test_agent_and_command_yaml_errors_keep_their_declared_owner(
-    tmp_path: Path, platform: str | None, relative: str
+    tmp_path: Path, platform: str | None, relative: str, code: str, severity: str
 ) -> None:
     target = tmp_path / relative
     target.parent.mkdir()
@@ -166,10 +174,11 @@ def test_agent_and_command_yaml_errors_keep_their_declared_owner(
 
     status, findings = _check(target, platform)
 
-    syntax = [issue for issue in findings if issue["code"] == "FM002"]
+    syntax = [issue for issue in findings if issue["code"] == code]
     if platform in {None, "claude-code"}:
         assert len(syntax) == 1
         assert syntax[0]["platform"] == "claude-code"
+        assert syntax[0]["severity"] == severity
     else:
         assert status == 0
         assert syntax == []

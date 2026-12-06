@@ -16,8 +16,10 @@ from typing import Literal, NamedTuple
 
 from pydantic import ValidationError
 
-from skilllint.frontmatter_core import ClaudeSkillFrontmatter
+from skilllint.boundary.component_references import command_source_references_from_raw, component_references_from_raw
+from skilllint.frontmatter_core import ClaudeSkillFrontmatter, CommandFrontmatter
 from skilllint.models import ValidationIssue, YamlValue
+from skilllint.plugin_manifest import load_plugin_json
 from skilllint.rule_registry import rule_reference, skilllint_rule
 
 _SKILLS_URL = "https://code.claude.com/docs/en/skills.md"
@@ -32,6 +34,7 @@ PATH_EXPANSION_COUNT = 1000
 PATH_EXPANSION_BYTES = 4 * 1024 * 1024
 # derive exact supported YAML names from the profile model (not Python aliases).
 CLAUDE_SKILL_FIELDS = frozenset(field.alias or name for name, field in ClaudeSkillFrontmatter.model_fields.items())
+CLAUDE_COMMAND_FIELDS = frozenset(field.alias or name for name, field in CommandFrontmatter.model_fields.items())
 
 
 def _issue(
@@ -60,8 +63,8 @@ def _issue(
     platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": _SKILLS_URL + "#frontmatter-reference"},
 )
-def check_cc001(data: dict[str, YamlValue]) -> list[ValidationIssue]:
-    """## CC001 — Invalid Claude Code skill metadata
+def check_cc001(data: dict[str, YamlValue], *, command: bool = False) -> list[ValidationIssue]:
+    """## CC001 — Invalid Claude Code skill or command metadata
 
     Claude Code's fields are optional and have the shapes in its frontmatter
     reference. Diagnose malformed authored values without implying that the
@@ -69,15 +72,17 @@ def check_cc001(data: dict[str, YamlValue]) -> list[ValidationIssue]:
     Unknown keys are checked separately as possible ignored spelling mistakes.
     """
     try:
-        ClaudeSkillFrontmatter.model_validate(data)
+        model = CommandFrontmatter if command else ClaudeSkillFrontmatter
+        model.model_validate(data)
     except ValidationError as exc:
         # Union validation can emit multiple branches for one bad field.
         by_field: dict[str, str] = {}
         for error in exc.errors():
             field = str(error["loc"][0])
             by_field.setdefault(field, str(error["msg"]))
+        kind = "command" if command else "skill"
         return [
-            _issue("CC001", field, f"Invalid Claude Code skill field '{field}': {message}")
+            _issue("CC001", field, f"Invalid Claude Code {kind} field '{field}': {message}")
             for field, message in by_field.items()
         ]
     return []
@@ -144,6 +149,73 @@ def _reserved_namespace(name: str) -> bool:
     return normalized == "anthropic-skills" or normalized.startswith("anthropic-skills:")
 
 
+def _command_name_parts(path: Path, plugin: Path | None) -> tuple[tuple[str, ...], ...]:
+    """Find filename-derived names or the map keys that replace a source name."""
+    if plugin is not None:
+        manifest = load_plugin_json(plugin)
+        declared = manifest.get("commands") if manifest is not None else None
+        named = command_source_references_from_raw(declared)
+        if named is not None:
+            return tuple((name,) for name, reference in named if reference.resolve_target(plugin) == path)
+        references = component_references_from_raw(declared, "commands")
+        if references is not None:
+            parts: list[tuple[str, ...]] = []
+            for reference in references:
+                target = reference.resolve_target(plugin)
+                if target == path:
+                    parts.append((path.stem,))
+                elif target is not None and target.is_dir() and path.is_relative_to(target):
+                    parts.append(path.relative_to(target).with_suffix("").parts)
+            return tuple(parts)
+    commands = next(
+        (parent for parent in path.parents if parent.name == "commands" and parent.parent.name == ".claude"), None
+    )
+    if commands is None and plugin is not None and path.is_relative_to(plugin / "commands"):
+        commands = plugin / "commands"
+    if commands is None:
+        # A bare COMMAND input establishes its basename, but no installed
+        # namespace root. An arbitrary ancestor named commands may belong to
+        # a containing repository, so do not derive folder or full-name limits.
+        return ((path.stem,),)
+    return (path.relative_to(commands).with_suffix("").parts,)
+
+
+def check_claude_command_name(path: Path) -> list[ValidationIssue]:
+    """Check command filenames and map names without interpreting ignored metadata.
+
+    skills.md names command files from their relative path, with colons between
+    subdirectories. Plugin manifest source maps replace that name with the map
+    key. Unlike plugin skill folders, refused command names are not sanitized.
+    The synced folder reservation applies to skills, not command files.
+    Bare command inputs have no established namespace root; only their
+    basename is checked, without inferring folder or combined-length defects.
+    """
+    path = Path(os.path.normpath(path.absolute()))
+    plugin = _plugin_root(path)
+    local = plugin is None and any(
+        parent.name == "commands" and parent.parent.name == ".claude" for parent in path.parents
+    )
+    issues: list[ValidationIssue] = []
+    for parts in _command_name_parts(path, plugin):
+        name = ":".join(parts)
+        if local and any(_reserved_namespace(part) for part in parts):
+            message = (
+                "Claude Code does not load this command: its file or subfolder "
+                "uses the reserved anthropic-skills namespace"
+            )
+            suggestion = "Rename the command file or subfolder outside the anthropic-skills namespace"
+        elif _refused_name(name) or any(_refused_name(part) for part in parts):
+            message = (
+                f"Claude Code does not load command '{name}': its name contains "
+                f"refused characters or exceeds {MAX_RUNTIME_SKILL_NAME_CHARS} characters"
+            )
+            suggestion = "Rename the command file or subfolder to remove refused characters or shorten its name"
+        else:
+            continue
+        issues.append(_issue("CC002", "(file)", message, severity="error", suggestion=suggestion))
+    return issues
+
+
 @skilllint_rule(
     "CC002",
     severity="error",
@@ -153,13 +225,19 @@ def _reserved_namespace(name: str) -> bool:
     authority={"origin": "code.claude.com", "reference": _SKILLS_URL + "#characters-a-skill-name-cant-hold"},
 )
 def check_cc002(data: dict[str, YamlValue], path: Path) -> list[ValidationIssue]:
-    """## CC002 — Claude Code refuses or sanitizes a skill name
+    """## CC002 — Claude Code refuses a command name or sanitizes a skill name
 
     Local skills reserve synced and the anthropic-skills namespace. Plugin
     folders instead sanitize refused characters; refused frontmatter names are
     ignored while the skill remains available under its fallback name. An
     alias need not match the folder and is not constrained by AgentSkills'
     lowercase/64-character packaging rules in this runtime profile.
+
+    Command files instead use their filename and subfolders, or a plugin
+    manifest source-map key. Refused command names prevent loading; the plugin
+    skill-folder sanitization exception does not apply. Their ignored name
+    metadata does not change the effective command name. Filename repairs
+    require an authored rename; --fix does not rename command files.
     """
     issues: list[ValidationIssue] = []
     plugin = _plugin_root(path)
@@ -246,27 +324,38 @@ def check_cc003(data: dict[str, YamlValue]) -> list[ValidationIssue]:
     platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": _SKILLS_URL + "#frontmatter-reference"},
 )
-def check_cc004(data: dict[str, YamlValue]) -> list[ValidationIssue]:
-    """## CC004 — Possible ignored Claude Code frontmatter spelling
+def check_cc004(data: dict[str, YamlValue], *, command: bool = False) -> list[ValidationIssue]:
+    """## CC004 — Ignored Claude Code frontmatter or possible spelling mistake
 
-    Claude Code ignores unknown top-level fields. Suggest an exact supported
-    field for a close spelling; unrelated custom fields remain untouched.
+    Claude Code ignores unknown top-level fields. Command files specifically
+    ignore name and paths: their filename supplies the invocation name and
+    path activation is available only to skill directories. Suggest an exact
+    supported field for a close spelling; unrelated custom fields remain untouched.
     """
     issues: list[ValidationIssue] = []
     aliases = {"tools": "allowed-tools", "disallowedTools": "disallowed-tools", "when-to-use": "when_to_use"}
-    for field in data.keys() - CLAUDE_SKILL_FIELDS:
+    supported = CLAUDE_COMMAND_FIELDS if command else CLAUDE_SKILL_FIELDS
+    for field in data.keys() - supported:
         if not isinstance(field, str):
             # CC001 reports Pydantic invalid_key diagnostics. Never treat a
             # malformed YAML mapping key as an authored field spelling.
             continue
+        if command and field in {"name", "paths"}:
+            effect = (
+                "the filename supplies its command name"
+                if field == "name"
+                else "path activation requires a skill directory"
+            )
+            issues.append(_issue("CC004", field, f"Claude Code ignores '{field}' in command files; {effect}"))
+            continue
         normalized = field.replace("_", "-")
         candidate = aliases.get(field)
-        if candidate is None and normalized in CLAUDE_SKILL_FIELDS:
+        if candidate is None and normalized in supported:
             candidate = normalized
         if candidate is None:
             # Use difflib's documented default similarity cutoff; return one
             # suggested spelling so the diagnostic has a concrete correction.
-            matches = difflib.get_close_matches(field, sorted(CLAUDE_SKILL_FIELDS), n=1)
+            matches = difflib.get_close_matches(field, sorted(supported), n=1)
             candidate = matches[0] if matches else None
         if candidate:
             issues.append(
@@ -498,19 +587,24 @@ def check_cc007(data: dict[str, YamlValue]) -> list[ValidationIssue]:
     ]
 
 
-def check_claude_skill(data: dict[str, YamlValue], path: Path, body: str) -> list[ValidationIssue]:
-    """Collect the Claude-only metadata diagnostics for one skill."""
+def check_claude_skill(
+    data: dict[str, YamlValue], path: Path, body: str, *, command: bool = False
+) -> list[ValidationIssue]:
+    """Collect shared Claude metadata checks, plus file-kind loading rules."""
     from skilllint.rules.as_series import _check_as009  # noqa: PLC0415
 
     issues = [
-        *check_cc001(data),
-        *check_cc002(data, path),
+        *check_cc001(data, command=command),
         *check_cc003(data),
-        *check_cc004(data),
+        *check_cc004(data, command=command),
         *check_cc005(data, body),
-        *check_cc006(data),
         *check_cc007(data),
     ]
+    if command:
+        issues.extend(check_claude_command_name(path))
+        return issues
+    issues.extend(check_cc002(data, path))
+    issues.extend(check_cc006(data))
     discovery = _check_as009(path)
     if discovery is not None:
         issues.append(_issue("AS009", "AS009", str(discovery["message"])))
