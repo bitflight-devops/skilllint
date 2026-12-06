@@ -55,6 +55,14 @@ def test_description_fix_preserves_unrelated_authored_fields(
     after_text, *_ = extract_frontmatter(fixed)
     assert after_text is not None
     after = _safe_load_yaml(after_text)
+    if relative_path.startswith("commands/"):
+        # Multiline descriptions and these other authored fields are accepted
+        # or ignored by the command runtime; no normalization is required.
+        assert after == before
+        assert fixes == []
+        assert fixed == source
+        assert validator.fix(path) == []
+        return
     assert after == {**before, "description": "Use this when testing."}
     assert fixes == ["Normalized multiline description to single line"]
     assert "# unrelated nulls and coercible values" in fixed

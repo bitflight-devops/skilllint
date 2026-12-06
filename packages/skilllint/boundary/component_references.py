@@ -84,6 +84,28 @@ class ComponentReference:
         return ResolvedComponent(False)
 
 
+def command_source_references_from_raw(value: object) -> tuple[tuple[str, ComponentReference], ...] | None:
+    """Validate a command map while retaining each source's effective name.
+
+    Returns:
+        Named source references, an empty tuple for an inline-only map, or
+        None when the value is not a valid command map. Manifest shape errors
+        remain the manifest validator's responsibility.
+    """
+    try:
+        commands = _COMMAND_MAP.validate_python(value, strict=True)
+    except ValidationError:
+        return None
+    references: list[tuple[str, ComponentReference]] = []
+    for name, entry in commands.items():
+        if not isinstance(entry, dict) or "content" in entry:
+            continue
+        source = entry.get("source")
+        if isinstance(source, str) and "\x00" not in source:
+            references.append((name, ComponentReference(source)))
+    return tuple(references)
+
+
 def component_references_from_raw(
     value: object, kind: ComponentKind | None = None
 ) -> tuple[ComponentReference, ...] | None:
@@ -99,18 +121,8 @@ def component_references_from_raw(
     # when it contains only inline content. An empty tuple preserves that
     # authored declaration, whereas None means absent/unrecognized.
     if kind == "commands" and isinstance(value, dict):
-        try:
-            commands = _COMMAND_MAP.validate_python(value, strict=True)
-        except ValidationError:
-            return None
-        references: list[ComponentReference] = []
-        for entry in commands.values():
-            if not isinstance(entry, dict) or "content" in entry:
-                continue
-            source = entry.get("source")
-            if isinstance(source, str) and "\x00" not in source:
-                references.append(ComponentReference(source))
-        return tuple(references)
+        named = command_source_references_from_raw(value)
+        return tuple(reference for _name, reference in named) if named is not None else None
     try:
         parsed = _COMPONENT_FIELD.validate_python(value, strict=True)
     except ValidationError:

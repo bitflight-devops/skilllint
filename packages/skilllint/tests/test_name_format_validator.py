@@ -389,12 +389,7 @@ description: Test agent
         assert any(issue.code == "FM010" for issue in result.errors)
 
     def test_command_name_validation(self, tmp_path: Path) -> None:
-        """Test validation works on command files.
-
-        Tests: Name validation in command context
-        How: Create command.md with invalid name, validate
-        Why: Ensure validator handles command files correctly
-        """
+        """An ignored command frontmatter name is neither rejected nor fixed."""
         command_md = tmp_path / "commands" / "test.md"
         command_md.parent.mkdir(parents=True, exist_ok=True)
         command_md.write_text("""---
@@ -404,10 +399,14 @@ description: Test command
 """)
 
         validator = NameFormatValidator()
+        original = command_md.read_bytes()
         result = validator.validate(command_md)
 
-        assert result.passed is False
-        assert any(issue.code == "FM010" for issue in result.errors)
+        assert result.passed is True
+        assert result.errors == []
+        assert result.warnings == []
+        assert validator.fix(command_md) == []
+        assert command_md.read_bytes() == original
 
 
 class TestMultipleErrors:

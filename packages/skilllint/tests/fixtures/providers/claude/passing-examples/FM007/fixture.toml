@@ -1,7 +1,7 @@
 [fixture]
 rule_id = "FM007"
 tier = 1
-description = "allowed-tools field uses CSV string format (preferred style)"
+description = "agent tools field uses CSV string format (preferred style)"
 
 [[variants]]
 name = "tools-as-csv-string"

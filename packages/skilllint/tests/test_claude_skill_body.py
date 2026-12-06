@@ -169,3 +169,71 @@ def test_public_permission_rules_are_checked_when_frontmatter_ends_at_eof(
     findings = [json.loads(line) for line in result.stdout.splitlines()]
     assert [finding["code"] for finding in findings] == ["CB002"] * expected
     assert all(finding["platform"] == "claude-code" for finding in findings)
+
+
+@pytest.mark.parametrize("platform", [None, "claude-code", "codex", "cursor"])
+@pytest.mark.parametrize("frontmatter", [False, True])
+def test_public_command_injection_reports_claude_scope_without_execution(
+    cli_runner: CliRunner, tmp_path: Path, platform: str | None, frontmatter: bool
+) -> None:
+    command = tmp_path / ".claude" / "commands" / "body-contract.md"
+    command.parent.mkdir(parents=True)
+    sentinel = tmp_path / "never-execute"
+    header = "---\ndescription: Use when checking injected commands.\n---\n\n" if frontmatter else ""
+    command.write_text(header + f"!`touch {sentinel}; echo bad\x01value`\n")
+    args = ["check", "--output-format", "json-lines"]
+    if platform:
+        args.extend(["--platform", platform])
+    result = cli_runner.invoke(app, [*args, str(command)])
+    assert not sentinel.exists()
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    if platform in {"codex", "cursor"}:
+        assert result.exit_code == 0, result.stdout
+        assert findings == []
+    else:
+        issues = [finding for finding in findings if finding["code"] == "CB001"]
+        assert len(issues) == 1, result.stdout
+        assert result.exit_code == 1, result.stdout
+        assert issues[0]["platform"] == "claude-code"
+        assert issues[0]["source_location"]["start"]["line"] == (5 if frontmatter else 1)
+
+
+@pytest.mark.parametrize("platform", [None, "claude-code"])
+@pytest.mark.parametrize(("allowed_tools", "expected"), [("WebSearch(domain:example.com)", 1), ("Read", 0)])
+def test_public_command_permission_rules_keep_warning_severity(
+    cli_runner: CliRunner, tmp_path: Path, platform: str | None, allowed_tools: str, expected: int
+) -> None:
+    command = tmp_path / ".claude" / "commands" / "permission-contract.md"
+    command.parent.mkdir(parents=True)
+    command.write_text(
+        "---\ndescription: Use when checking permission rules.\n"
+        f"allowed-tools: {allowed_tools}\n---\n\nReview permission grants.\n"
+    )
+    args = ["check", "--output-format", "json-lines"]
+    if platform:
+        args.extend(["--platform", platform])
+    result = cli_runner.invoke(app, [*args, str(command)])
+    assert result.exit_code == 0, result.stdout
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    assert [finding["code"] for finding in findings] == ["CB002"] * expected
+    assert all(finding["platform"] == "claude-code" and finding["severity"] == "warning" for finding in findings)
+
+
+@pytest.mark.parametrize("platform", [None, "claude-code"])
+def test_command_metadata_is_not_scanned_as_an_injected_command(
+    cli_runner: CliRunner, tmp_path: Path, platform: str | None
+) -> None:
+    command = tmp_path / ".claude" / "commands" / "metadata-contract.md"
+    command.parent.mkdir(parents=True)
+    # U+FEFF is allowed YAML text and refused only when the PowerShell tool
+    # actually receives it in an injected command, never in metadata.
+    command.write_text(
+        "---\ndescription: 'Use when documenting !`echo literal\ufeffvalue`.'\nshell: powershell\n---\n\nReview text.\n"
+    )
+    args = ["check", "--output-format", "json-lines"]
+    if platform:
+        args.extend(["--platform", platform])
+    result = cli_runner.invoke(app, [*args, str(command)])
+    assert result.exit_code == 0, result.stdout
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    assert not any(finding["code"] == "CB001" for finding in findings)

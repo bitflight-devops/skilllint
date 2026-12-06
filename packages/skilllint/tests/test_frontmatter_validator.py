@@ -212,12 +212,7 @@ name: test-agent
         assert any(issue.code == "FM001" and "description" in issue.message.lower() for issue in result.errors)
 
     def test_missing_command_description(self, tmp_path: Path) -> None:
-        """Test error when command missing required description field (FM001).
-
-        Tests: Command file without description field
-        How: Create command.md with no frontmatter fields, validate
-        Why: Ensure FM001 error raised for missing required field
-        """
+        """Claude commands can derive a description from their body."""
         command_md = tmp_path / "commands" / "test.md"
         command_md.parent.mkdir(parents=True, exist_ok=True)
         command_md.write_text("""---
@@ -229,8 +224,9 @@ echo "test"
         validator = FrontmatterValidator()
         result = validator.validate(command_md)
 
-        assert result.passed is False
-        assert any(issue.code == "FM001" and "description" in issue.message.lower() for issue in result.errors)
+        assert result.passed is True
+        assert result.errors == []
+        assert result.warnings == []
 
 
 class TestFrontmatterAutoFix:
@@ -462,6 +458,14 @@ class TestFrontmatterAutoFix:
             assert first_fix_result.exit_code == 1
             assert first_content == before
             assert "[FM005]" in after_first_check_result.stdout
+        elif "commands" in capability_file.parts:
+            # Command files accept tool lists too; ignored name metadata is
+            # an advisory, never authorization to rewrite the document.
+            assert check_result.exit_code == 0
+            assert "[CC004]" in check_result.stdout
+            assert "[FM007]" not in check_result.stdout
+            assert first_fix_result.exit_code == 0
+            assert first_content == before
         else:
             assert check_result.exit_code == 0
             assert "[FM007]" in check_result.stdout

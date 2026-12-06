@@ -188,8 +188,12 @@ def test_cli_validates_custom_agent_and_command_frontmatter(
         json.dumps({"name": "demo", kind: "./custom/reviewer.md" if scalar else ["./custom/reviewer.md"]})
     )
     result = CliRunner().invoke(app, ["check", str(tmp_path), "--json", *platform])
-    assert result.exit_code == 1, result.output
-    assert "FM002" in result.output, result.output
+    if kind == "commands":
+        assert result.exit_code == 0, result.output
+        assert "CC001" in result.output, result.output
+    else:
+        assert result.exit_code == 1, result.output
+        assert "FM002" in result.output, result.output
 
 
 def test_filtered_skill_collection_excludes_vendored_children(tmp_path: Path) -> None:
