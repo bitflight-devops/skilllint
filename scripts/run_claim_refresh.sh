@@ -10,4 +10,11 @@
 # the job -- hence `set +e` here, isolated from the rest of the job's steps.
 set +e
 uv run --locked python scripts/refresh_claim_values.py
-echo "exit_code=$?" >>"$GITHUB_OUTPUT"
+claim_refresh_status=$?
+case "$claim_refresh_status" in
+    0 | 1 | 2 | 3) echo "exit_code=$claim_refresh_status" >>"$GITHUB_OUTPUT" ;;
+    *)
+        echo "::error::Claim refresh process exited with unexpected status $claim_refresh_status." >&2
+        exit "$claim_refresh_status"
+        ;;
+esac

@@ -29,6 +29,8 @@ If a claim's live-extracted value differs from provenance-registry.json's
 recorded ``expected_value``, this rewrites ``expected_value`` and
 ``x-audited`` in place and exits 1 (signalling "changed" to the caller, e.g.
 so a CI workflow can open a PR). Exits 0 when nothing changed.
+An unchanged stale cache remains usable; stale differences exit 2 without
+rewriting the registry because a failed fetch cannot verify upstream drift.
 
 Exit codes:
     0 -- no drift; every checked claim's expected_value already matches
@@ -137,6 +139,10 @@ def _refresh_one(claim_id: str, claim: dict, fetch_cache: dict[str, CacheResult]
     if extracted == current:
         print(f"OK: {claim_id}: unchanged ({len(extracted)} values)")
         return False
+
+    if result.status is CacheStatus.STALE:
+        print(f"ERROR: {claim_id}: stale authority cannot verify changed claim values", file=sys.stderr)
+        sys.exit(2)
 
     print(f"DRIFT: {claim_id}: {sorted(set(current) - set(extracted))=} {sorted(set(extracted) - set(current))=}")
     claim["expected_value"] = extracted
