@@ -245,7 +245,8 @@ def detect_scan_context(directory: Path) -> ScanContext:
 
 def _is_skill_folder(path: Path) -> bool:
     """Return whether *path* is a standalone folder-backed skill target."""
-    return path.is_dir() and (path / "SKILL.md").is_file()
+    skill = path / "SKILL.md"
+    return path.is_dir() and skill.is_file() and FileType.detect_file_type(skill) == FileType.SKILL
 
 
 def _is_within_excluded_dir(relative_path: Path) -> bool:
@@ -444,6 +445,13 @@ def _discover_validatable_paths(directory: Path) -> list[Path]:
 
     if _is_skill_folder(directory):
         return [directory]
+
+    if FileType.is_command_directory(directory):
+        return sorted(
+            path
+            for path in _glob_excluding(directory, "**/*.md")
+            if FileType.detect_file_type(path) == FileType.COMMAND
+        )
 
     return _discover_bare_paths(directory)
 
@@ -704,6 +712,8 @@ def _resolve_filter_glob(path: Path, filter_glob: str | None, filter_type: str |
     """Resolve type shortcuts with the scan target's existing structural context."""
     if filter_type is None:
         return filter_glob
+    if path.is_dir() and filter_type == "commands" and FileType.is_command_directory(path):
+        return "**/*.md"
     # Plugin dirs use root-only globs to avoid skill-internal agent/command files.
     if path.is_dir() and detect_scan_context(path) == ScanContext.PLUGIN:
         return PLUGIN_FILTER_TYPE_MAP.get(filter_type, FILTER_TYPE_MAP[filter_type])

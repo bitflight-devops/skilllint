@@ -140,7 +140,7 @@ def test_command_named_skill_file_does_not_hide_nested_commands(
     tmp_path: Path, cli_runner: CliRunner, platform: str | None, filter_type: str | None
 ) -> None:
     """Command namespace ownership survives skill-like filenames and supporting-directory labels."""
-    command = tmp_path / "commands" / "skills" / "demo" / "SKILL.md"
+    command = tmp_path / ".claude" / "commands" / "skills" / "demo" / "SKILL.md"
     nested = command.parent / "commands" / "db" / "review.md"
     for path in (command, nested):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -160,3 +160,72 @@ def test_command_named_skill_file_does_not_hide_nested_commands(
         issues = [issue for validator in file["validators"] for issue in validator["issues"]]
         assert [issue["code"] for issue in issues] == ["CB001"]
         assert issues[0]["platform"] == "claude-code"
+
+
+@pytest.mark.parametrize("root_kind", ["provider", "plugin"])
+@pytest.mark.parametrize("platform", [None, "claude-code"])
+@pytest.mark.parametrize("filter_type", [None, "commands"])
+def test_direct_command_directory_with_skill_filename_keeps_siblings(
+    tmp_path: Path, cli_runner: CliRunner, root_kind: str, platform: str | None, filter_type: str | None
+) -> None:
+    """An explicitly scanned command subtree reads every command despite a SKILL.md basename."""
+    root = tmp_path / (".claude" if root_kind == "provider" else root_kind)
+    directory = root / "commands" / "db"
+    skill_named = directory / "SKILL.md"
+    broken = directory / "broken.md"
+    nested = directory / "nested" / "broken.md"
+    for path in (skill_named, broken, nested):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    skill_named.write_text("Review the database.\n")
+    for path in (broken, nested):
+        path.write_text("!`echo bad\x01value`\n")
+    if root_kind == "plugin":
+        manifest = root / ".claude-plugin" / "plugin.json"
+        manifest.parent.mkdir()
+        manifest.write_text('{"name": "test-plugin"}')
+    args = ["check", str(directory), "--json", "--show-progress"]
+    if platform is not None:
+        args.extend(["--platform", platform])
+    if filter_type is not None:
+        args.extend(["--filter-type", filter_type])
+
+    result = cli_runner.invoke(app, args)
+
+    assert result.exit_code == 1, result.output
+    report = json.loads(result.stdout)
+    assert {file["path"] for file in report["files"]} == {str(skill_named), str(broken), str(nested)}
+    issues = [issue for file in report["files"] for validator in file["validators"] for issue in validator["issues"]]
+    assert [issue["code"] for issue in issues] == ["CB001", "CB001"]
+    assert all(issue["platform"] == "claude-code" for issue in issues)
+
+
+@pytest.mark.parametrize(
+    ("root_kind", "registered"), [("bare", False), ("provider", False), ("plugin", False), ("plugin", True)]
+)
+@pytest.mark.parametrize("platform", [None, "claude-code"])
+def test_direct_true_skill_directory_keeps_supporting_siblings_unscanned(
+    tmp_path: Path, cli_runner: CliRunner, root_kind: str, registered: bool, platform: str | None
+) -> None:
+    """An actual skill, including a registered commands folder skill, remains one target."""
+    root = tmp_path / (".claude" if root_kind == "provider" else root_kind)
+    directory = root / ("commands" if registered else "skills") / "demo"
+    directory.mkdir(parents=True)
+    skill = directory / "SKILL.md"
+    skill.write_text("---\nname: demo\ndescription: Use when reviewing the database.\n---\nReview it.\n")
+    (directory / "broken.md").write_text("!`echo bad\x01value`\n")
+    if root_kind == "plugin":
+        manifest = root / ".claude-plugin" / "plugin.json"
+        manifest.parent.mkdir()
+        data: dict[str, object] = {"name": "test-plugin"}
+        if registered:
+            data["commands"] = ["./commands/demo"]
+        manifest.write_text(json.dumps(data))
+    args = ["check", str(directory), "--json", "--show-progress"]
+    if platform is not None:
+        args.extend(["--platform", platform])
+
+    result = cli_runner.invoke(app, args)
+
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.stdout)
+    assert {file["path"] for file in report["files"]} == {str(skill)}

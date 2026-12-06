@@ -173,9 +173,10 @@ def _command_name_parts(path: Path, plugin: Path | None) -> tuple[tuple[str, ...
     if commands is None and plugin is not None and path.is_relative_to(plugin / "commands"):
         commands = plugin / "commands"
     if commands is None:
-        commands = next((parent for parent in path.parents if parent.name == "commands"), None)
-    if commands is None:
-        return ()
+        # A bare COMMAND input establishes its basename, but no installed
+        # namespace root. An arbitrary ancestor named commands may belong to
+        # a containing repository, so do not derive folder or full-name limits.
+        return ((path.stem,),)
     return (path.relative_to(commands).with_suffix("").parts,)
 
 
@@ -186,6 +187,8 @@ def check_claude_command_name(path: Path) -> list[ValidationIssue]:
     subdirectories. Plugin manifest source maps replace that name with the map
     key. Unlike plugin skill folders, refused command names are not sanitized.
     The synced folder reservation applies to skills, not command files.
+    Bare command inputs have no established namespace root; only their
+    basename is checked, without inferring folder or combined-length defects.
     """
     path = Path(os.path.normpath(path.absolute()))
     plugin = _plugin_root(path)
