@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from pydantic import TypeAdapter, ValidationError
 
 from skilllint.frontmatter_core import extract_frontmatter
+from skilllint.frontmatter_delimiters import frontmatter_boundary
 from skilllint.frontmatter_yaml import safe_load_yaml_with_colon_fix
 
 _TOOLS: TypeAdapter[str | list[str]] = TypeAdapter(str | list[str])
@@ -43,10 +43,10 @@ def ingest_claude_body_metadata(content: str) -> ClaudeBodyMetadata:
     if content.partition("\n")[0].removesuffix("\r") != "---":
         return empty
     text, _start, _end = extract_frontmatter(content)
-    closing = re.search(r"\n---[ \t]*(?:\r?\n|$)", content[3:])
-    if text is None or closing is None:
+    boundary = frontmatter_boundary(content)
+    if text is None or boundary is None:
         return empty
-    body_start = closing.end() + 3
+    body_start = boundary.body_start
     parsed, error, colon_fields, _used = safe_load_yaml_with_colon_fix(text)
     if error or colon_fields or not isinstance(parsed, dict):
         return ClaudeBodyMetadata((), (), None, body_start)

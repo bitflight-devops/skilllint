@@ -58,6 +58,7 @@ from pydantic import (
 )
 
 from skilllint._spec_constants import MAX_COMPATIBILITY_LENGTH, MAX_NAME_LENGTH
+from skilllint.frontmatter_delimiters import frontmatter_boundary
 from skilllint.limits import DESCRIPTION_MAX_LENGTH
 
 if TYPE_CHECKING:
@@ -133,6 +134,18 @@ class SkillFrontmatter(BaseModel):
     compatibility: StrictStr | None = Field(None, min_length=1, max_length=MAX_COMPATIBILITY_LENGTH)
     metadata: dict[StrictStr, StrictStr] | None = None
     allowed_tools: StrictStr | None = Field(None, alias="allowed-tools")
+
+    @field_validator("license", "compatibility", "metadata", "allowed_tools", mode="before")
+    @classmethod
+    def reject_provided_null(cls, value: object) -> object:
+        """Validate provided values while preserving absent optional defaults.
+
+        Returns:
+            The non-null value for its declared string or mapping validation.
+        """
+        if value is None:
+            raise ValueError("Omit optional Agent Skills fields instead of setting them to null")
+        return value
 
     @field_validator("description", mode="before")
     @classmethod
@@ -347,14 +360,11 @@ def extract_frontmatter(content: str) -> tuple[str | None, int, int]:
         Tuple of (frontmatter_text, start_line, end_line).
         Returns (None, 0, 0) if no valid frontmatter block is found.
     """
-    if not content.startswith("---"):
+    boundary = frontmatter_boundary(content)
+    if boundary is None:
         return None, 0, 0
 
-    end_match = re.search(r"\n---[ \t]*(?:\r?\n|$)", content[3:])
-    if not end_match:
-        return None, 0, 0
-
-    frontmatter_text = content[4 : end_match.start() + 3]
+    frontmatter_text = content[4 : boundary.metadata_end]
     start_line = 1
     end_line = frontmatter_text.count("\n") + 2
 

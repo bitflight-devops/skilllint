@@ -20,13 +20,13 @@ from __future__ import annotations
 
 import base64
 import functools
-import re
 from dataclasses import dataclass
 from importlib.resources import files
 from typing import TYPE_CHECKING
 
 import tiktoken
 
+from skilllint.frontmatter_delimiters import frontmatter_boundary
 from skilllint.limits import BODY_TOKEN_ERROR, BODY_TOKEN_WARNING
 
 if TYPE_CHECKING:
@@ -173,8 +173,6 @@ class TokenCounts:
 # Frontmatter splitter (minimal, no external deps)
 # ---------------------------------------------------------------------------
 
-_FRONTMATTER_CLOSE_RE = re.compile(r"\n---\s*\n")
-
 
 def _split_frontmatter_body(content: str) -> tuple[str, str]:
     """Split *content* into (frontmatter_text, body_text).
@@ -187,16 +185,13 @@ def _split_frontmatter_body(content: str) -> tuple[str, str]:
     if not content.startswith("---"):
         return "", content
 
-    match = _FRONTMATTER_CLOSE_RE.search(content[3:])
-    if match is None:
+    boundary = frontmatter_boundary(content)
+    if boundary is None:
         # Unclosed frontmatter — treat whole file as frontmatter, body is empty
         return content, ""
 
-    # content[3:] offset means match positions are relative to after the opening ---
-    # match.end() points to just after the closing ---\n in the shifted string
-    split_pos = 3 + match.end()
-    frontmatter = content[3 : 3 + match.start()]  # between opening --- and closing ---
-    body = content[split_pos:]
+    frontmatter = content[3 : boundary.metadata_end]
+    body = content[boundary.body_start :]
     return frontmatter, body
 
 

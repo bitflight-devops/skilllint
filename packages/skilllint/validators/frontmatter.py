@@ -27,6 +27,7 @@ from skilllint.frontmatter_core import (
     fix_skill_name_field,
     get_frontmatter_model,
 )
+from skilllint.frontmatter_delimiters import markdown_body
 from skilllint.frontmatter_yaml import (
     _dump_frontmatter_fixes,
     _dump_yaml,
@@ -1185,8 +1186,7 @@ class NameFormatValidator:
             return None
 
         data["name"] = fixed_name
-        end_match = re.search(r"\n---\s*\n", content[3:])
-        body = content[end_match.end() + 3 :] if end_match else ""
+        body = markdown_body(content)
         # `body` starts after the closing delimiter, so the delimiter has to be
         # written back explicitly — omitting it left the file with no closing
         # `---`, which FM003 then reported as missing frontmatter.
