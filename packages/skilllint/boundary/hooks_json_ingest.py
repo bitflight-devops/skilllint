@@ -28,7 +28,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["HooksJsonDefect", "ingest_hooks_json"]
+__all__ = ["HooksJsonDefect", "ingest_embedded_hooks", "ingest_hooks_json"]
 
 # A JSON object with unconstrained values. Used twice: once to prove the
 # document root is an object, once to prove its "hooks" value is an object.
@@ -68,6 +68,18 @@ def _as_json_object(value: object) -> dict[str, JsonValue] | None:
         return _JSON_OBJECT_ADAPTER.validate_python(value, strict=True)
     except ValidationError:
         return None
+
+
+def ingest_embedded_hooks(value: object) -> dict[str, JsonValue] | HooksJsonDefect:
+    """Validate the hook mapping embedded in skill or agent frontmatter.
+
+    The same event/group/handler structure applies to YAML frontmatter and
+    hooks.json. Nested shape checks remain the HK rules' responsibility.
+    """
+    hooks = _as_json_object(value)
+    if hooks is None:
+        return HooksJsonDefect(field="hooks", message="'hooks' must be an object containing hook configuration")
+    return hooks
 
 
 def ingest_hooks_json(path: Path) -> dict[str, JsonValue] | HooksJsonDefect:

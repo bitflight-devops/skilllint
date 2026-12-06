@@ -7,13 +7,13 @@ trees, invoke external processes, or own CLI orchestration.
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from ruamel.yaml import YAMLError
 
 from skilllint.file_types import FileType
 from skilllint.frontmatter_core import extract_frontmatter
+from skilllint.frontmatter_delimiters import markdown_body
 from skilllint.frontmatter_yaml import _safe_load_yaml
 from skilllint.models import ValidationIssue, ValidationResult, YamlValue
 from skilllint.policy import DEFAULT_THRESHOLDS, ValidationPolicy
@@ -35,13 +35,14 @@ def _coerce_validation_issues(issues: list[ValidationIssue]) -> list[ValidationI
 class DescriptionValidator:
     """Validate description-field quality for capability frontmatter."""
 
-    def __init__(self, file_type: FileType = FileType.SKILL) -> None:
+    def __init__(self, file_type: FileType = FileType.SKILL, platform: str | None = None) -> None:
         """Initialize with the capability file type.
 
         Args:
             file_type: File type used to scope SK004/SK005 checks.
         """
         self.file_type = file_type
+        self.platform = platform
 
     def validate(self, path: Path) -> ValidationResult:
         """Validate description quality.
@@ -99,6 +100,10 @@ class DescriptionValidator:
             description: Frontmatter description value.
             warnings: Mutable warning sink.
         """
+        if self.platform in {"claude-code", "claude_code"} and self.file_type == FileType.SKILL:
+            # CC005 owns Claude's combined listing/default cap. Portable SK004
+            # and SK005 retain their separate standard/style profile.
+            return
         frontmatter: dict[str, object] = {
             "description": description,
             "disable-model-invocation": data.get("disable-model-invocation"),
@@ -157,14 +162,7 @@ class ComplexityValidator:
             )
             return ValidationResult(passed=False, errors=errors, warnings=warnings, info=info)
 
-        frontmatter_text, _start_line, _end_line = extract_frontmatter(content)
-        if frontmatter_text is not None:
-            end_match = re.search(r"\n---\s*\n", content[3:])
-            body = content[end_match.end() + 3 :] if end_match else content
-        else:
-            body = content
-
-        body_tokens = count_tokens(body)
+        body_tokens = count_tokens(markdown_body(content))
         thresholds = policy.thresholds if policy is not None else DEFAULT_THRESHOLDS
         warning_threshold = thresholds.get("SK006", TOKEN_WARNING_THRESHOLD)
         error_threshold = thresholds.get("SK007", TOKEN_ERROR_THRESHOLD)
@@ -250,13 +248,7 @@ class MarkdownTokenCounter:
             return None
 
         if body_only:
-            frontmatter_text, _start, _end = extract_frontmatter(content)
-            if frontmatter_text is not None:
-                end_match = re.search(r"\n---\s*\n", content[3:])
-                text = content[end_match.end() + 3 :] if end_match else content
-            else:
-                text = content
-            return count_tokens(text)
+            return count_tokens(markdown_body(content))
         return count_tokens(content)
 
     def can_fix(self) -> bool:

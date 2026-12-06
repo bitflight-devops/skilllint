@@ -82,20 +82,21 @@ class TestFixGating:
 
     def test_fix_invokes_frontmatter_fixer_when_fm007_fires(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """FrontmatterValidator.fix() runs when FM007 fires; NameFormatValidator does not."""
-        skill_file = _write_skill(
-            tmp_path / "fm007-skill",
-            "name: fm007-skill\n"
-            "description: Use when testing the FM007 auto-fix gate for this skill.\n"
-            "tools:\n  - Read\n  - Write",
+        command_file = tmp_path / "commands" / "review.md"
+        command_file.parent.mkdir(parents=True)
+        command_file.write_text(
+            "---\ndescription: Use when testing the FM007 auto-fix gate for this command.\n"
+            "allowed-tools:\n  - Read\n  - Write\n---\nReview changes.\n",
+            encoding="utf-8",
         )
         frontmatter_fix = mocker.spy(pv.FrontmatterValidator, "fix")
         name_format_fix = mocker.spy(pv.NameFormatValidator, "fix")
 
-        pv.validate_single_path(skill_file, check=False, fix=True, verbose=False)
+        pv.validate_single_path(command_file, check=False, fix=True, verbose=False)
 
         assert frontmatter_fix.call_count == 1
         assert name_format_fix.call_count == 0
-        assert "tools: Read, Write" in skill_file.read_text(encoding="utf-8")
+        assert "allowed-tools: Read, Write" in command_file.read_text(encoding="utf-8")
 
     def test_fix_invokes_name_format_fixer_when_fm010_fires(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """NameFormatValidator.fix() runs on FM010 even though it never reports.
@@ -172,16 +173,16 @@ class TestFixGatingIgnoreSemantics:
         suppress reporting, not fixing". Gating on the post-ignore-filter
         codes would silently disable this fix and regress that invariant.
         """
-        skill_dir = tmp_path / "suppressed-skill"
-        skill_file = _write_skill(
-            skill_dir,
-            "name: suppressed-skill\n"
-            "description: Use when testing ignore-suppressed fix behavior here.\n"
-            "tools:\n  - Read\n  - Write",
+        command_file = tmp_path / "commands" / "review.md"
+        command_file.parent.mkdir(parents=True)
+        command_file.write_text(
+            "---\ndescription: Use when testing ignore-suppressed fix behavior here.\n"
+            "allowed-tools:\n  - Read\n  - Write\n---\nReview changes.\n",
+            encoding="utf-8",
         )
         (tmp_path / ".skilllint.json").write_text(json.dumps({"ignore": {"": ["FM007"]}}), encoding="utf-8")
 
-        results = pv.validate_single_path(skill_file, check=False, fix=True, verbose=False)
+        results = pv.validate_single_path(command_file, check=False, fix=True, verbose=False)
 
         all_codes = {
             str(issue.code)
@@ -190,7 +191,9 @@ class TestFixGatingIgnoreSemantics:
             for issue in (*vr.errors, *vr.warnings, *vr.info)
         }
         assert "FM007" not in all_codes, "FM007 should still be suppressed from the report"
-        assert "tools: Read, Write" in skill_file.read_text(encoding="utf-8"), "but the fixer should still have run"
+        assert "allowed-tools: Read, Write" in command_file.read_text(encoding="utf-8"), (
+            "but the fixer should still have run"
+        )
 
 
 # ---------------------------------------------------------------------------

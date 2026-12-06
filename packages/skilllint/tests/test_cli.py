@@ -96,16 +96,21 @@ class TestCLICommandParsing:
 class TestExitCodes:
     """Test CLI exit codes for different scenarios."""
 
-    def test_literal_error_fixture_exits_one_with_fm006(self, cli_runner: CliRunner, no_color_env: None) -> None:
-        fixture_dir = (
-            Path(__file__).parent / "fixtures/providers/agentskills/failing-examples/FM006/invalid-context-value"
+    def test_agent_literal_error_exits_one_with_fm006(
+        self, cli_runner: CliRunner, no_color_env: None, tmp_path: Path
+    ) -> None:
+        agent = tmp_path / "agents/reviewer.md"
+        agent.parent.mkdir()
+        agent.write_text(
+            "---\nname: reviewer\ndescription: Use when reviewing changes.\npermissionMode: alien\n---\nReview.\n"
         )
 
-        result = cli_runner.invoke(plugin_validator.app, ["check", str(fixture_dir)])
+        result = cli_runner.invoke(plugin_validator.app, ["check", str(agent), "--platform", "claude-code"])
 
         assert result.exit_code == 1, result.stdout
-        assert "[FM006] context:" in result.stdout
-        assert "[FM005] context:" not in result.stdout
+        assert "[FM006]" in result.stdout
+        assert "permissionMode:" in result.stdout
+        assert "[FM005]" not in result.stdout
 
     def test_exit_0_on_valid_file(self, cli_runner: CliRunner, sample_skill_dir: Path, no_color_env: None) -> None:
         """Verify exit code 0 when validation passes.
@@ -234,7 +239,7 @@ class TestCheckFlag:
         How: Create file with fixable issues, run with --check, verify no changes
         Why: Users should be able to check without modifying files
         """
-        # Create skill with fixable issue (YAML array tools)
+        # Use an agent for the retained style fixer; Claude skill YAML is preserved.
         # Note: Need a description long enough to avoid SK004 warning
         skill_dir = tmp_path / "check-test-skill"
         skill_dir.mkdir()
@@ -274,11 +279,11 @@ class TestFixFlag:
         How: Create file with YAML array tools, run with --fix, verify correction
         Why: Auto-fix should correct common formatting issues
         """
-        # Create skill with fixable issue (YAML array tools)
+        # Use an agent for the retained style fixer; Claude skill YAML is preserved.
         # Note: Need description long enough to avoid SK004 warning
-        skill_dir = tmp_path / "fix-test-skill"
+        skill_dir = tmp_path / "agents"
         skill_dir.mkdir()
-        skill_file = skill_dir / "SKILL.md"
+        skill_file = skill_dir / "fix-test-skill.md"
         skill_file.write_text("""---
 name: fix-test-skill
 description: |-
@@ -307,10 +312,10 @@ tools: Read, Write
         Why: Users should know what changes were made -- exit 0 alone does not
             distinguish "nothing to fix" from "fixed silently".
         """
-        # Create skill with fixable multiline description
-        skill_dir = tmp_path / "fix-report-skill"
+        # Use an agent with a fixable multiline description
+        skill_dir = tmp_path / "agents"
         skill_dir.mkdir()
-        skill_file = skill_dir / "SKILL.md"
+        skill_file = skill_dir / "fix-report-skill.md"
         skill_file.write_text("""---
 name: fix-report-skill
 description: >-
@@ -366,9 +371,9 @@ tools: Read, Write
         Why: ConsoleReporter.summarize() mutates console width for its panel;
             printing the fix summary afterwards would inherit that width.
         """
-        skill_dir = tmp_path / "fix-order-skill"
+        skill_dir = tmp_path / "agents"
         skill_dir.mkdir()
-        skill_file = skill_dir / "SKILL.md"
+        skill_file = skill_dir / "fix-order-skill.md"
         skill_file.write_text("""---
 name: fix-order-skill
 description: >-

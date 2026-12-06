@@ -25,7 +25,8 @@ def test_subprocess_annotations_use_workspace_not_nested_cwd(tmp_path: Path, abs
     directory.mkdir(parents=True)
     path = directory / "SKILL.md"
     path.write_text(
-        "---\nname: Bad_Name\ndescription: Use when testing GitHub workspace paths.\n---\nBody.\n", encoding="utf-8"
+        "---\nname: anthropic-skills\ndescription: Use when testing GitHub workspace paths.\n---\nBody.\n",
+        encoding="utf-8",
     )
     result = subprocess.run(
         [
@@ -75,7 +76,7 @@ def test_findings_and_status_match_legacy_json(args: tuple[str, ...], tmp_path: 
     for issue in issues:
         assert any(
             f"::{'notice' if issue.severity == 'info' else issue.severity} " in line
-            and f"title={issue.code}::" in line
+            and f"title={issue.code} [{issue.platform}]::" in line
             and issue.message in line
             for line in lines
         )
@@ -149,9 +150,7 @@ def test_usage_errors_keep_stdout_empty(args: tuple[str, ...], tmp_path: Path) -
 def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "fixme/SKILL.md"
     path.parent.mkdir()
-    path.write_text(
-        "---\nname: fixme\ndescription: Use when testing the github output format.\ntools:\n  - Read\n  - Grep\n---\nBody.\n"
-    )
+    path.write_text("---\nname: fixme\ndescription: Use when: testing the github output format.\n---\nBody.\n")
     collect = Mock(wraps=plugin_validator.collect_validation_results)
     monkeypatch.setattr(plugin_validator, "collect_validation_results", collect)
     result = CliRunner().invoke(
@@ -160,7 +159,7 @@ def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     assert result.exit_code == 0
     assert collect.call_count == 1
-    assert "  - Read" not in path.read_text()
+    assert "description: Use when:" not in path.read_text()
     assert "FIXED" not in result.stdout
     assert "Fixes applied" not in result.stdout
 
@@ -188,7 +187,7 @@ def test_actual_hostile_filename_is_one_escaped_annotation(tmp_path: Path) -> No
     directory.mkdir()
     path = directory / "SKILL.md"
     path.write_text(
-        "---\nname: Bad_Name\ndescription: Use when testing GitHub annotations safely.\n---\n# Demo\nBody.\n"
+        "---\nname: anthropic-skills\ndescription: Use when testing GitHub annotations safely.\n---\n# Demo\nBody.\n"
     )
     result = CliRunner().invoke(
         plugin_validator.app, ["check", "--platform", "claude-code", "--output-format", "github", str(path)]
@@ -198,7 +197,7 @@ def test_actual_hostile_filename_is_one_escaped_annotation(tmp_path: Path) -> No
     lines = result.stdout.splitlines()
     assert len(lines) == 1
     assert "café%25%2C%3A%0A%3A%3Awarning%3A%3Ainjected/SKILL.md" in lines[0]
-    assert ",line=2,col=1,endColumn=4,title=FM010::" in lines[0]
+    assert ",line=2,col=1,endColumn=4,title=CC002 [claude-code]::" in lines[0]
 
 
 @pytest.mark.parametrize("payload", ["missing\n::error::injected", "missing##[error]injected"])

@@ -49,6 +49,7 @@ class JsonLinesFinding(BaseModel):
     severity: Literal["error", "warning", "info"]
     message: str
     field: str
+    platform: str | None = None
     source_location: JsonLinesLocation | None = None
     suggestion: str | None = None
     docs_url: str | None = None
@@ -94,6 +95,7 @@ def json_lines_records(file_results: FileResults, *, verbose: bool = False) -> l
                     severity=issue.severity,
                     message=issue.message,
                     field=issue.field,
+                    platform=issue.platform,
                     source_location=location,
                     suggestion=issue.suggestion,
                     docs_url=issue.docs_url,

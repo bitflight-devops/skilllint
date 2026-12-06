@@ -1,1 +1,1 @@
-examples/output/fixtures/demo-skill/SKILL.md:2:1: error[FM010] name: Must use lowercase letters, numbers, and hyphens only
+examples/output/fixtures/demo-skill/SKILL.md:2:1: error[CC002] [claude-code] name: Claude Code does not load this skill: its name uses the reserved anthropic-skills namespace

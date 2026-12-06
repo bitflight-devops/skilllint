@@ -128,7 +128,7 @@ PROBES: Final = (
     Probe("check-fail", case(("check", "invalid-skill/SKILL.md", "--json")), 1, CheckResponse),
     Probe("check-plugin-dir", case(("check", "plug", "--json")), 1, CheckResponse),
     Probe("check-fix", case(("check", "fixme/SKILL.md", "--fix", "--json")), 0, CheckResponse),
-    Probe("check-platform", case(("check", "plug", "--platform", "claude-code", "--json")), 1, CheckResponse),
+    Probe("check-platform", case(("check", "plug", "--platform", "claude-code", "--json")), 0, CheckResponse),
     Probe("check-tokens-only-file", case(("check", "valid_skill.md", "--tokens-only", "--json")), 0, TokensResponse),
     Probe(
         "check-tokens-only-batch",
@@ -545,23 +545,21 @@ def test_hidden_validators_of_listed_files_are_counted(tmp_path: Path) -> None:
 
 def test_fixes_lists_what_fix_applied_and_the_file_matches_the_default_path(tmp_path: Path) -> None:
     """``fixes`` mirrors the ``Fixes applied`` block; the edited file is the one the default path writes."""
-    sandbox, run = run_probe(tmp_path, case(("check", "fixme/SKILL.md", "--fix", "--json")))
-    default_sandbox, _ = run_probe(tmp_path, case(("check", "fixme/SKILL.md", "--fix")), root="default")
+
+    def syntax_workspace(sandbox: Sandbox, endpoints: Endpoints) -> None:
+        workspace(sandbox, endpoints)
+        (sandbox.case / "fixme/SKILL.md").write_text(
+            "---\nname: fixme\ndescription: Use when: testing safe YAML repair.\n---\nBody.\n"
+        )
+
+    sandbox, run = run_probe(tmp_path, case(("check", "fixme/SKILL.md", "--fix", "--json"), syntax_workspace))
+    default_sandbox, _ = run_probe(
+        tmp_path, case(("check", "fixme/SKILL.md", "--fix"), syntax_workspace), root="default"
+    )
 
     response = parse(CheckResponse, run)
     assert [(fix.path, fix.validator, fix.codes, fix.description) for fix in response.fixes] == [
-        (
-            "fixme/SKILL.md",
-            "FrontmatterValidator",
-            ["FM004", "FM007"],
-            "Converted tools from YAML array to comma-separated string",
-        ),
-        (
-            "fixme/SKILL.md",
-            "FrontmatterValidator",
-            ["FM004", "FM007"],
-            "Normalized multiline description to single line",
-        ),
+        ("fixme/SKILL.md", "FrontmatterValidator", ["FM009"], "Quoted description value containing unquoted colon")
     ]
     assert (sandbox.case / "fixme/SKILL.md").read_bytes() == (default_sandbox.case / "fixme/SKILL.md").read_bytes()
 

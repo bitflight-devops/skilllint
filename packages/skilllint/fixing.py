@@ -24,7 +24,7 @@ from skilllint.models import AppliedFix, RelocatingFixer, Validator
 FIXER_TRIGGER_CODES: dict[str, frozenset[str]] = {
     "SymlinkTargetValidator": frozenset({"SL001"}),
     "FrontmatterValidator": frozenset({"FM004", "FM007", "FM009", "FM010", "AS001"}),
-    "NameFormatValidator": frozenset({"FM010"}),
+    "NameFormatValidator": frozenset({"FM010", "CC002"}),
     "HookValidator": frozenset({"HK005"}),
 }
 

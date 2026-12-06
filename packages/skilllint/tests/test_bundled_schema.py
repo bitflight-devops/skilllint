@@ -102,6 +102,19 @@ class TestClaudeAgentSkillsCatalog:
         }
 
 
+def test_claude_adapter_uses_optional_skill_metadata_without_rewriting_v1() -> None:
+    """The active adapter catalog reflects Code fallback semantics; old pins remain usable."""
+    from skilllint.adapters.claude_code import ClaudeCodeAdapter
+
+    skill = ClaudeCodeAdapter().get_schema("skill")
+    assert skill is not None
+    assert skill["fields"]["name"]["required"] is False
+    assert skill["fields"]["description"]["required"] is False
+    assert skill["fields"]["effort"]["enum"] == ["low", "medium", "high", "xhigh", "max"]
+    old = load_provider_schema("claude_code", "v1")
+    assert old["file_types"]["skill"]["fields"]["name"]["required"] is True
+
+
 class TestBackwardsCompatibleAlias:
     """Tests for load_bundled_schema backwards-compatible alias."""
 

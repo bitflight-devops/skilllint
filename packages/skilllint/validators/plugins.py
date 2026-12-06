@@ -171,6 +171,19 @@ class PluginLinkEscapeValidator:
     plugin.
     """
 
+    def __init__(self, platform: str | None = None) -> None:
+        """Select a harness, or infer copied-plugin scopes from its manifests."""
+        self.platform = platform.replace("_", "-") if platform is not None else None
+
+    def _platforms(self, plugin_dir: Path) -> tuple[str, ...]:
+        if self.platform is not None:
+            return (self.platform,) if self.platform in {"claude-code", "codex"} else ()
+        return tuple(
+            platform
+            for platform, marker in (("claude-code", CLAUDE_PLUGIN_MANIFEST), ("codex", CODEX_PLUGIN_MANIFEST))
+            if (plugin_dir / marker).is_file()
+        )
+
     def validate(self, path: Path) -> ValidationResult:
         """Validate every markdown file in the plugin containing *path*.
 
@@ -210,9 +223,10 @@ class PluginLinkEscapeValidator:
                     continue
                 ignore_config, config_root = _resolve_ignore_config(md_file, ignore_cache)
                 info.extend(
-                    issue
+                    issue.model_copy(update={"platform": platform})
                     for issue in check_lk004(content, md_file, plugin_dir)
                     if config_root is None or not _is_suppressed(ignore_config, md_file, config_root, str(issue.code))
+                    for platform in self._platforms(plugin_dir)
                 )
         return ValidationResult(passed=not errors, errors=errors, warnings=[], info=info)
 
@@ -308,6 +322,13 @@ class PluginRegistrationValidator:
 # ============================================================================
 
 
+def _group_manifest_issues(issues: list[ValidationIssue]) -> dict[str, list[ValidationIssue]]:
+    grouped: dict[str, list[ValidationIssue]] = {"error": [], "warning": [], "info": []}
+    for issue in issues:
+        grouped[issue.severity].append(issue)
+    return grouped
+
+
 class PluginStructureValidator:
     """Validates plugin structure using claude CLI.
 
@@ -344,7 +365,10 @@ class PluginStructureValidator:
             else (plugin_dir / ".claude-plugin" / "plugin.json" if plugin_dir is not None else None)
         )
         if plugin_json_path is not None and (path.name == "plugin.json" or plugin_json_path.exists()):
-            errors.extend(_check_plugin_manifest(plugin_json_path))
+            local_issues = _group_manifest_issues(_check_plugin_manifest(plugin_json_path))
+            errors.extend(local_issues["error"])
+            warnings.extend(local_issues["warning"])
+            info.extend(local_issues["info"])
             if any(issue.code == PL002 for issue in errors):
                 return ValidationResult(passed=False, errors=errors, warnings=warnings, info=info)
 

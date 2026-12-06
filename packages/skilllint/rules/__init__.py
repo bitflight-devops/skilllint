@@ -18,6 +18,8 @@ from __future__ import annotations
 from skilllint.rules import (
     ag_series as ag_series,
     as_series as as_series,
+    cc_skill_series as cc_skill_series,
+    claude_body_series as claude_body_series,
     cu_series as cu_series,
     cx_series as cx_series,
     fm_series as fm_series,

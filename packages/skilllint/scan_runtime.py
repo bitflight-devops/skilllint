@@ -12,11 +12,12 @@ import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field as dataclass_field, replace
 from pathlib import Path, PurePath
+from tempfile import TemporaryFile
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import typer
 from git import Repo
-from git.exc import InvalidGitRepositoryError, NoSuchPathError
+from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
 from .adapters import PlatformAdapter, PlatformPluginDiscovery, PluginLayout, matches_file
 from .boundary.component_references import ComponentKind, ComponentReference, component_references_from_raw
@@ -66,8 +67,8 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({".git", "node_modules", ".venv"}
 
 PLUGIN_FILTER_TYPE_MAP: dict[str, str] = {
     "skills": "skills/*/SKILL.md",
-    "agents": "agents/*.md",
-    "commands": "commands/*.md",
+    "agents": "agents/**/*.md",
+    "commands": "commands/**/*.md",
 }
 
 
@@ -139,8 +140,8 @@ def _parse_plugin_manifest(plugin_root: Path) -> PluginManifest:
     if raw is None:
         return PluginManifest(plugin_root=plugin_root)
 
-    def _extract(key: str) -> list[str] | None:
-        references = component_references_from_raw(raw.get(key))
+    def _extract(key: ComponentKind) -> list[str] | None:
+        references = component_references_from_raw(raw.get(key), key)
         return None if references is None else [reference.path for reference in references]
 
     return PluginManifest(
@@ -193,12 +194,16 @@ def _discover_plugin_paths(manifest: PluginManifest) -> list[Path]:
 
     for field, path_list in (("agents", manifest.agents), ("commands", manifest.commands)):
         if path_list is None:
-            discovered.update(_glob_excluding(root, f"{field}/*.md"))
+            discovered.update(_glob_excluding(root, f"{field}/**/*.md"))
             continue
         for rel in path_list:
             discovered.update(ComponentReference(rel).resolve(root, field).paths)
 
     discovered.add(root)
+    # A root SKILL.md is a fallback only; it is not another active skill
+    # when the plugin has its normal skills directory or a skills key.
+    if manifest.skills is None and not (root / "skills").is_dir() and (root / "SKILL.md").is_file():
+        discovered.add(root / "SKILL.md")
 
     if (root / "hooks" / "hooks.json").exists():
         discovered.add(root / "hooks" / "hooks.json")
@@ -285,6 +290,7 @@ def _discover_provider_paths(directory: Path) -> list[Path]:
         Sorted list of unique paths.
     """
     discovered: set[Path] = set(_glob_excluding(directory, "agents/**/*.md"))
+    discovered.update(_glob_excluding(directory, "commands/**/*.md"))
     discovered.update(path.parent for path in _glob_excluding(directory, "skills/*/SKILL.md"))
     return sorted(discovered)
 
@@ -557,6 +563,8 @@ def _manifest_filter_type_is_malformed(raw_manifest: dict | None, filter_type: s
     if filter_type not in raw_manifest:
         return False
     declared_paths = raw_manifest[filter_type]
+    if filter_type == "commands" and isinstance(declared_paths, dict):
+        return False
     return not isinstance(declared_paths, (str, list)) or (
         isinstance(declared_paths, list) and any(not isinstance(path, str) for path in declared_paths)
     )
@@ -586,7 +594,11 @@ def _manifest_filter_type_paths(
     if _manifest_filter_type_is_malformed(raw_manifest, filter_type):
         return [manifest_path]
     declared_paths = declared_paths or []
-    targets: list[Path] = []
+    # Command maps can contain inline entries with no source path. Retain the
+    # manifest target so filtering does not hide invalid map-entry contracts.
+    targets: list[Path] = (
+        [manifest_path] if kind == "commands" and isinstance((raw_manifest or {}).get("commands"), dict) else []
+    )
     directory_root = directory.resolve()
     for declared_path in declared_paths:
         target = directory / declared_path
@@ -674,6 +686,14 @@ def _validate_filter_options(filter_glob: str | None, filter_type: str | None) -
         raise typer.Exit(2) from None
 
 
+def _discover_unfiltered_paths(directory: Path, adapters: Sequence[PlatformAdapter] | None) -> list[Path]:
+    """Combine ordinary targets and installed adapters' native file formats."""
+    discovered = _discover_validatable_paths(directory)
+    for adapter in adapters or ():
+        discovered.extend(_discover_platform_paths(directory, adapter, adapters))
+    return list(dict.fromkeys(discovered))
+
+
 def _resolve_filter_and_expand_paths(
     paths: list[Path],
     filter_glob: str | None,
@@ -695,6 +715,7 @@ def _resolve_filter_and_expand_paths(
     """
     _validate_filter_options(filter_glob, filter_type)
 
+    manifest_adapters = (platform_adapter,) if platform_adapter is not None else tuple(platform_adapters or ())
     expanded_paths: list[Path] = []
     is_batch = False
     for path in paths:
@@ -710,14 +731,20 @@ def _resolve_filter_and_expand_paths(
         if resolved_glob is not None and path.is_dir():
             matched = _glob_excluding(path, resolved_glob)
             matched = _platform_matching_paths(matched, path, platform_adapter, platform_adapters)
-            matched.extend(_manifest_filter_type_paths(path, filter_type, platform_adapter))
             if filter_type == "skills" and platform_adapter is None:
                 matched = [match.parent for match in matched]
-            expanded_paths.extend(matched)
+            matched.extend(
+                target
+                for adapter in manifest_adapters
+                for target in _manifest_filter_type_paths(path, filter_type, adapter)
+            )
+            expanded_paths.extend(dict.fromkeys(matched))
             is_batch = True
         elif resolved_glob is None and path.is_dir():
             if platform_adapter is None:
-                expanded_paths.extend(_discover_validatable_paths(path))
+                # Unfiltered scans include native formats declared by every
+                # installed adapter, preserving each adapter's plugin owners.
+                expanded_paths.extend(_discover_unfiltered_paths(path, platform_adapters))
             else:
                 expanded_paths.extend(_discover_platform_paths(path, platform_adapter, platform_adapters))
             is_batch = True
@@ -736,7 +763,8 @@ def _resolve_filter_and_expand_paths(
 def _build_gitignore_set(paths: Sequence[Path], scan_base: Path | None) -> frozenset[str]:
     """Return the set of absolute path strings that git considers ignored.
 
-    Calls repo.ignored() once for all paths rather than once per file.
+    Uses Git's NUL-delimited path output once for all candidates. The line-based
+    Repo.ignored() parser cannot preserve Git's quoting of Unicode filenames.
     Returns an empty frozenset when no git repo is found or paths is empty.
 
     Args:
@@ -756,8 +784,20 @@ def _build_gitignore_set(paths: Sequence[Path], scan_base: Path | None) -> froze
         repo = Repo(anchor, search_parent_directories=True)
     except (InvalidGitRepositoryError, NoSuchPathError):
         return frozenset()
-    ignored = repo.ignored(*[str(p.resolve()) for p in paths])
-    return frozenset(str(Path(p).resolve()) for p in ignored)
+    try:
+        with TemporaryFile() as candidates:
+            candidates.write(b"\0".join(os.fsencode(path.resolve()) for path in paths) + b"\0")
+            candidates.seek(0)
+            ignored = repo.git.check_ignore(
+                "--stdin", "-z", istream=candidates, stdout_as_string=False, strip_newline_in_stdout=False
+            )
+    except GitCommandError as error:
+        if error.status == 1:
+            return frozenset()
+        raise
+    if not isinstance(ignored, bytes):
+        raise TypeError("git check-ignore did not return byte output")
+    return frozenset(str(Path(os.fsdecode(path)).resolve()) for path in ignored.split(b"\0") if path)
 
 
 def _load_ignore_patterns() -> list[str]:

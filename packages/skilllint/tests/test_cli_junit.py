@@ -113,9 +113,7 @@ def test_usage_errors_keep_stdout_empty(args: tuple[str, ...], tmp_path: Path) -
 def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "fixme/SKILL.md"
     path.parent.mkdir()
-    path.write_text(
-        "---\nname: fixme\ndescription: Use when testing the junit output format.\ntools:\n  - Read\n  - Grep\n---\nBody.\n"
-    )
+    path.write_text("---\nname: fixme\ndescription: Use when: testing the junit output format.\n---\nBody.\n")
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".git").mkdir()
     collect = Mock(wraps=plugin_validator.collect_validation_results)
@@ -126,7 +124,7 @@ def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     assert result.exit_code == 0
     assert collect.call_count == 1
-    assert "  - Read" not in path.read_text()
+    assert "description: Use when:" not in path.read_text()
     assert "FIXED" not in result.stdout
     assert "Fixes applied" not in result.stdout
 
@@ -153,7 +151,7 @@ def test_real_warning_only_scan_remains_passing(tmp_path):
     root = ET.fromstring(run.stdout)
     assert root.attrib["failures"] == "0"
     assert root.find(".//failure") is None
-    assert "warning[FM007]" in "".join(root.itertext())
+    assert "warning[FM004] [agentskills]" in "".join(root.itertext())
 
 
 def test_xunit_dialect_is_not_silently_aliased(tmp_path):

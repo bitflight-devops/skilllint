@@ -24,7 +24,7 @@ from cli_probe import CliRun, Sandbox, run_cli
 from default_output_cases import NO_ENDPOINTS, renamed_folder_workspace
 
 from skilllint import fixing, scan_runtime
-from skilllint.models import AppliedFix, RelocatingFixer, ValidationIssue, ValidationResult
+from skilllint.models import AppliedFix, RelocatingFixer, ValidationIssue, ValidationResult, Validator
 from skilllint.plugin_validator import validate_single_path
 from skilllint.scan_runtime import _folder_move, _follow_moved_folders
 from skilllint.validators.frontmatter import NameFormatValidator
@@ -32,8 +32,8 @@ from skilllint.validators.hooks import HookValidator
 from skilllint.validators.plugins import PluginRegistrationValidator
 from skilllint.validators.symlinks import SymlinkTargetValidator
 
-RENAMED_SKILL = "violations-1/SKILL.md"
-"""Where ``violations--1/SKILL.md`` lives once ``--fix`` normalised the folder name."""
+RENAMED_SKILL = ".claude/skills/violations-1/SKILL.md"
+"""Where ``violations\u200b-1/SKILL.md`` lives once ``--fix`` normalised the folder name."""
 
 PLUGIN_MANIFESTS = (
     ".claude-plugin/plugin.json",
@@ -44,10 +44,10 @@ PLUGIN_MANIFESTS = (
 
 
 def run_fix(tmp_path: Path, *args: str) -> tuple[Sandbox, CliRun]:
-    """Run ``check violations--1/SKILL.md --fix`` plus *args* in a fresh sandbox."""
+    """Run ``check violations\u200b-1/SKILL.md --fix`` plus *args* in a fresh sandbox."""
     sandbox = Sandbox.create(tmp_path)
     renamed_folder_workspace(sandbox, NO_ENDPOINTS)
-    return sandbox, run_cli(("check", "violations--1/SKILL.md", "--fix", *args), sandbox)
+    return sandbox, run_cli(("check", ".claude/skills/violations\u200b-1/SKILL.md", "--fix", *args), sandbox)
 
 
 # --- the real executable -----------------------------------------------------
@@ -60,11 +60,11 @@ def test_check_fix_on_renamed_folder_finishes_and_reports_the_new_path(tmp_path:
     assert b"Traceback" not in run.stderr
     assert run.returncode == 0
     assert (sandbox.case / RENAMED_SKILL).is_file()
-    assert not (sandbox.case / "violations--1").exists()
+    assert not (sandbox.case / ".claude/skills/violations\u200b-1").exists()
     stdout = run.stdout.decode()
     assert "Renamed directory to 'violations-1'" in stdout
     assert RENAMED_SKILL in stdout
-    assert "violations--1/SKILL.md" not in stdout
+    assert "violations\u200b-1/SKILL.md" not in stdout
 
 
 def test_check_fix_json_on_renamed_folder_carries_the_new_path(tmp_path: Path) -> None:
@@ -82,76 +82,88 @@ def test_check_fix_json_on_renamed_folder_carries_the_new_path(tmp_path: Path) -
 def test_check_fix_on_a_directory_follows_queued_files_into_the_renamed_folder(tmp_path: Path) -> None:
     """A file queued under the folder before the rename is validated at its new path, not reported missing."""
     sandbox = Sandbox.create(tmp_path)
-    write_skill(sandbox.case / "skills", "bad--name", "bad--name")
-    (sandbox.case / "skills" / "bad--name" / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
+    write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
+    (sandbox.case / ".claude/skills" / "bad\u200b-name" / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
 
     run = run_cli(("check", ".", "--fix", "--no-color"), sandbox)
 
     assert b"does not exist" not in run.stderr
     assert b"Traceback" not in run.stderr
     assert run.returncode != 2
-    assert (sandbox.case / "skills" / "bad-name" / "CLAUDE.md").is_file()
+    assert (sandbox.case / ".claude/skills" / "bad-name" / "CLAUDE.md").is_file()
 
 
 def test_check_fix_follows_a_queued_path_that_spells_the_renamed_folder_differently(tmp_path: Path) -> None:
     """A ``..`` spelling of the renamed folder is followed to the new folder, not reported missing."""
     sandbox = Sandbox.create(tmp_path)
-    write_skill(sandbox.case / "skills", "bad--name", "bad--name")
-    (sandbox.case / "skills" / "bad--name" / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
+    write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
+    (sandbox.case / ".claude/skills" / "bad\u200b-name" / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
 
     run = run_cli(
-        ("check", "skills/bad--name/SKILL.md", "skills/../skills/bad--name/CLAUDE.md", "--fix", "--no-color"), sandbox
+        (
+            "check",
+            ".claude/skills/bad\u200b-name/SKILL.md",
+            ".claude/skills/../skills/bad\u200b-name/CLAUDE.md",
+            "--fix",
+            "--no-color",
+        ),
+        sandbox,
     )
 
     assert b"does not exist" not in run.stderr
     assert b"Traceback" not in run.stderr
     assert run.returncode != 2
-    assert (sandbox.case / "skills" / "bad-name" / "CLAUDE.md").is_file()
+    assert (sandbox.case / ".claude/skills" / "bad-name" / "CLAUDE.md").is_file()
 
 
 def test_check_fix_follows_a_queued_symlink_alias_of_the_renamed_folder(tmp_path: Path) -> None:
     """A queued path through a symlink to the renamed folder is followed, not reported missing."""
     sandbox = Sandbox.create(tmp_path)
-    write_skill(sandbox.case / "skills", "bad--name", "bad--name")
-    (sandbox.case / "skills" / "bad--name" / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
-    (sandbox.case / "alias").symlink_to(sandbox.case / "skills" / "bad--name", target_is_directory=True)
+    write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
+    (sandbox.case / ".claude/skills" / "bad\u200b-name" / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
+    (sandbox.case / "alias").symlink_to(sandbox.case / ".claude/skills" / "bad\u200b-name", target_is_directory=True)
 
-    run = run_cli(("check", "skills/bad--name/SKILL.md", "alias/CLAUDE.md", "--fix", "--no-color"), sandbox)
+    run = run_cli(
+        ("check", ".claude/skills/bad\u200b-name/SKILL.md", "alias/CLAUDE.md", "--fix", "--no-color"), sandbox
+    )
 
     assert b"does not exist" not in run.stderr
     assert b"Traceback" not in run.stderr
     assert run.returncode != 2
-    assert (sandbox.case / "skills" / "bad-name" / "CLAUDE.md").is_file()
+    assert (sandbox.case / ".claude/skills" / "bad-name" / "CLAUDE.md").is_file()
 
 
 def test_check_fix_follows_a_queued_file_symlink_into_the_renamed_folder(tmp_path: Path) -> None:
     """A queued file symlink to a skill in the renamed folder is followed, not reported missing."""
     sandbox = Sandbox.create(tmp_path)
-    skill = write_skill(sandbox.case / "skills", "bad--name", "bad--name")
+    skill = write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
     (sandbox.case / "alias").mkdir()
     (sandbox.case / "alias" / "SKILL.md").symlink_to(skill)
 
-    run = run_cli(("check", "skills/bad--name/SKILL.md", "alias/SKILL.md", "--fix", "--no-color"), sandbox)
+    run = run_cli(("check", ".claude/skills/bad\u200b-name/SKILL.md", "alias/SKILL.md", "--fix", "--no-color"), sandbox)
 
     assert b"does not exist" not in run.stderr
     assert b"Traceback" not in run.stderr
     assert run.returncode != 2
-    assert (sandbox.case / "skills" / "bad-name" / "SKILL.md").is_file()
+    assert (sandbox.case / ".claude/skills" / "bad-name" / "SKILL.md").is_file()
 
 
 def test_check_fix_keeps_skipping_a_queued_skill_folder_ignored_at_its_old_path(tmp_path: Path) -> None:
     """A queued skill folder git ignores by its old SKILL.md path stays skipped after its parent moves."""
     sandbox = Sandbox.create(tmp_path)
     subprocess.run(["git", "init", "-q", str(sandbox.case)], check=True)
-    (sandbox.case / ".gitignore").write_text("outer--bad/inner/SKILL.md\n", encoding="utf-8")
-    outer = write_skill(sandbox.case, "outer--bad", "outer--bad")
+    (sandbox.case / ".gitignore").write_text(".claude/skills/outer\u200b-bad/inner/SKILL.md\n", encoding="utf-8")
+    outer = write_skill(sandbox.case / ".claude/skills", "outer\u200b-bad", "outer\u200b-bad")
     write_skill(outer.parent, "inner", "inner")
 
-    run = run_cli(("check", "outer--bad/SKILL.md", "outer--bad/inner", "--fix", "--json"), sandbox)
+    run = run_cli(
+        ("check", ".claude/skills/outer\u200b-bad/SKILL.md", ".claude/skills/outer\u200b-bad/inner", "--fix", "--json"),
+        sandbox,
+    )
 
     assert b"Traceback" not in run.stderr
-    assert (sandbox.case / "outer-bad" / "inner" / "SKILL.md").is_file()
-    assert [file["path"] for file in json.loads(run.stdout)["files"]] == ["outer-bad/SKILL.md"]
+    assert (sandbox.case / ".claude/skills" / "outer-bad" / "inner" / "SKILL.md").is_file()
+    assert [file["path"] for file in json.loads(run.stdout)["files"]] == [".claude/skills/outer-bad/SKILL.md"]
 
 
 @pytest.mark.parametrize("manifest_path", PLUGIN_MANIFESTS)
@@ -322,50 +334,68 @@ def test_check_fix_keeps_skipping_a_gitignored_file_inside_a_renamed_folder(tmp_
     sandbox = Sandbox.create(tmp_path)
     subprocess.run(["git", "init", "-q", str(sandbox.case)], check=True)
     (sandbox.case / ".gitignore").write_text("CLAUDE.md\n", encoding="utf-8")
-    write_skill(sandbox.case / "skills", "bad--name", "bad--name")
-    (sandbox.case / "skills" / "bad--name" / "CLAUDE.md").write_text("# Ignored\n", encoding="utf-8")
+    write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
+    (sandbox.case / ".claude/skills" / "bad\u200b-name" / "CLAUDE.md").write_text("# Ignored\n", encoding="utf-8")
 
     run = run_cli(("check", ".", "--fix", "--json", "--show-progress"), sandbox)
 
-    assert [file["path"] for file in json.loads(run.stdout)["files"]] == ["skills/bad-name/SKILL.md"]
-    assert (sandbox.case / "skills" / "bad-name" / "CLAUDE.md").is_file()
+    assert [file["path"] for file in json.loads(run.stdout)["files"]] == [".claude/skills/bad-name/SKILL.md"]
+    assert (sandbox.case / ".claude/skills" / "bad-name" / "CLAUDE.md").is_file()
 
 
 def test_check_fix_rebases_results_collected_before_the_folder_moved(tmp_path: Path) -> None:
     """A file listed before its skill keeps no stale old-folder path once the skill renames the folder."""
     sandbox = Sandbox.create(tmp_path)
-    skill = write_skill(sandbox.case / "skills", "bad--name", "bad--name")
+    skill = write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
     (skill.parent / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
 
     run = run_cli(
-        ("check", "skills/bad--name/CLAUDE.md", "skills/bad--name/SKILL.md", "--fix", "--json", "--show-progress"),
+        (
+            "check",
+            ".claude/skills/bad\u200b-name/CLAUDE.md",
+            ".claude/skills/bad\u200b-name/SKILL.md",
+            "--fix",
+            "--json",
+            "--show-progress",
+        ),
         sandbox,
     )
 
     response = json.loads(run.stdout)
     assert sorted(file["path"] for file in response["files"]) == [
-        "skills/bad-name/CLAUDE.md",
-        "skills/bad-name/SKILL.md",
+        ".claude/skills/bad-name/CLAUDE.md",
+        ".claude/skills/bad-name/SKILL.md",
     ]
-    assert all("bad--name" not in fix["path"] for fix in response["fixes"])
+    assert all("bad\u200b-name" not in fix["path"] for fix in response["fixes"])
 
 
 @pytest.mark.parametrize(
     "paths",
     [
-        pytest.param(("skills/bad--name/SKILL.md", "skills/../skills/bad--name/CLAUDE.md"), id="queued-alias"),
-        pytest.param(("skills/../skills/bad--name/CLAUDE.md", "skills/bad--name/SKILL.md"), id="collected-alias"),
         pytest.param(
-            ("skills/../skills/bad--name/SKILL.md", "skills/bad--name/CLAUDE.md"), id="queued-after-aliased-skill"
+            (".claude/skills/bad\u200b-name/SKILL.md", ".claude/skills/../skills/bad\u200b-name/CLAUDE.md"),
+            id="queued-alias",
         ),
         pytest.param(
-            ("skills/bad--name/CLAUDE.md", "skills/../skills/bad--name/SKILL.md"), id="collected-before-aliased-skill"
+            (".claude/skills/../skills/bad\u200b-name/CLAUDE.md", ".claude/skills/bad\u200b-name/SKILL.md"),
+            id="collected-alias",
         ),
         pytest.param(
-            ("skills/bad--name/SKILL.md", "alias/../bad--name/CLAUDE.md"), id="queued-through-directory-symlink"
+            (".claude/skills/../skills/bad\u200b-name/SKILL.md", ".claude/skills/bad\u200b-name/CLAUDE.md"),
+            id="queued-after-aliased-skill",
         ),
-        pytest.param(("skills/bad--name/SKILL.md", "alias/CLAUDE.md"), id="queued-through-renamed-target"),
-        pytest.param(("alias/CLAUDE.md", "skills/bad--name/SKILL.md"), id="collected-through-renamed-target"),
+        pytest.param(
+            (".claude/skills/bad\u200b-name/CLAUDE.md", ".claude/skills/../skills/bad\u200b-name/SKILL.md"),
+            id="collected-before-aliased-skill",
+        ),
+        pytest.param(
+            (".claude/skills/bad\u200b-name/SKILL.md", "alias/../bad\u200b-name/CLAUDE.md"),
+            id="queued-through-directory-symlink",
+        ),
+        pytest.param((".claude/skills/bad\u200b-name/SKILL.md", "alias/CLAUDE.md"), id="queued-through-renamed-target"),
+        pytest.param(
+            ("alias/CLAUDE.md", ".claude/skills/bad\u200b-name/SKILL.md"), id="collected-through-renamed-target"
+        ),
     ],
 )
 def test_check_fix_rebases_lexically_different_paths_to_the_moved_folder(
@@ -373,9 +403,9 @@ def test_check_fix_rebases_lexically_different_paths_to_the_moved_folder(
 ) -> None:
     """Queued and collected aliases keep identifying the moved files once the folder is renamed."""
     sandbox = Sandbox.create(tmp_path)
-    skill = write_skill(sandbox.case / "skills", "bad--name", "bad--name")
+    skill = write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
     (skill.parent / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
-    (sandbox.case / "alias").symlink_to("skills/bad--name", target_is_directory=True)
+    (sandbox.case / "alias").symlink_to(".claude/skills/bad\u200b-name", target_is_directory=True)
     assert {(sandbox.case / path).resolve(strict=True) for path in paths} == {skill, skill.parent / "CLAUDE.md"}
 
     run = run_cli(("check", *paths, "--fix", "--json", "--show-progress"), sandbox)
@@ -383,7 +413,7 @@ def test_check_fix_rebases_lexically_different_paths_to_the_moved_folder(
     assert run.returncode in {0, 1}
     response = json.loads(run.stdout)
     reported = [sandbox.case / file["path"] for file in response["files"]]
-    moved_folder = sandbox.case / "skills" / "bad-name"
+    moved_folder = sandbox.case / ".claude/skills" / "bad-name"
     assert all(path.is_file() for path in reported)
     assert {path.resolve() for path in reported} == {moved_folder / "SKILL.md", moved_folder / "CLAUDE.md"}
     assert all((sandbox.case / fix["path"]).is_file() for fix in response["fixes"])
@@ -404,14 +434,14 @@ def test_check_fix_follows_file_symlinks_when_the_target_folder_moves(
 ) -> None:
     """A file alias selected before fixing must still report its original target after a rename."""
     sandbox = Sandbox.create(tmp_path)
-    skill = write_skill(sandbox.case / "skills", "bad--name", "bad--name")
+    skill = write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
     (skill.parent / "CLAUDE.md").write_text("# Original notes\n", encoding="utf-8")
     alias = sandbox.case / "alias" / leaf_name
     alias.parent.mkdir()
-    alias.symlink_to(f"../skills/bad--name/{leaf_name}")
+    alias.symlink_to(f"../.claude/skills/bad\u200b-name/{leaf_name}")
     assert alias.resolve(strict=True) == skill.parent / leaf_name
     selected = "alias" if use_folder else f"alias/{leaf_name}"
-    real_skill = "skills/bad--name/SKILL.md"
+    real_skill = ".claude/skills/bad\u200b-name/SKILL.md"
     paths = (selected, real_skill) if alias_first else (real_skill, selected)
 
     run = run_cli(("check", *paths, "--fix", "--json", "--show-progress"), sandbox)
@@ -419,7 +449,7 @@ def test_check_fix_follows_file_symlinks_when_the_target_folder_moves(
     assert run.returncode in {0, 1}
     response = json.loads(run.stdout)
     reported = [sandbox.case / file["path"] for file in response["files"]]
-    moved_folder = sandbox.case / "skills" / "bad-name"
+    moved_folder = sandbox.case / ".claude/skills" / "bad-name"
     assert all(path.is_file() for path in reported)
     assert {path.resolve(strict=True) for path in reported} == {moved_folder / "SKILL.md", moved_folder / leaf_name}
     assert all((sandbox.case / fix["path"]).is_file() for fix in response["fixes"])
@@ -433,31 +463,45 @@ def test_check_fix_keeps_an_originally_ignored_skill_skipped_after_its_parent_mo
     """An old-path ignore decision survives an outer rename without exposing a nested skill to fixes."""
     sandbox = Sandbox.create(tmp_path)
     subprocess.run(["git", "init", "-q", str(sandbox.case)], check=True)
-    outer = write_skill(sandbox.case, "outer--bad", "outer--bad")
+    outer = write_skill(sandbox.case / ".claude/skills", "outer\u200b-bad", "outer\u200b-bad")
     inner = write_skill(outer.parent, "inner", "Inner")
     original_inner = inner.read_bytes()
-    (sandbox.case / ignore_file).write_text("outer--bad/inner/SKILL.md\n", encoding="utf-8")
+    (sandbox.case / ignore_file).write_text(".claude/skills/outer\u200b-bad/inner/SKILL.md\n", encoding="utf-8")
 
-    run = run_cli(("check", "outer--bad", "outer--bad/inner", "--fix", "--json", "--show-progress"), sandbox)
+    run = run_cli(
+        (
+            "check",
+            ".claude/skills/outer\u200b-bad",
+            ".claude/skills/outer\u200b-bad/inner",
+            "--fix",
+            "--json",
+            "--show-progress",
+        ),
+        sandbox,
+    )
 
     assert run.returncode == 0
     response = json.loads(run.stdout)
-    moved_inner = sandbox.case / "outer-bad" / "inner" / "SKILL.md"
+    moved_inner = sandbox.case / ".claude/skills" / "outer-bad" / "inner" / "SKILL.md"
     assert moved_inner.read_bytes() == original_inner
-    assert {file["path"] for file in response["files"]} == {"outer-bad/SKILL.md"}
-    assert {fix["path"] for fix in response["fixes"]} == {"outer-bad/SKILL.md"}
+    assert {file["path"] for file in response["files"]} == {".claude/skills/outer-bad/SKILL.md"}
+    assert {fix["path"] for fix in response["fixes"]} == {".claude/skills/outer-bad/SKILL.md"}
     assert not outer.parent.exists()
 
 
 @pytest.mark.parametrize(
     ("paths", "should_fix"),
     [
-        pytest.param(("skills/../skills/bad--name/SKILL.md",), False, id="ignored-alias-only"),
+        pytest.param((".claude/skills/../skills/bad\u200b-name/SKILL.md",), False, id="ignored-alias-only"),
         pytest.param(
-            ("skills/../skills/bad--name/SKILL.md", "skills/bad--name/SKILL.md"), True, id="ignored-alias-first"
+            (".claude/skills/../skills/bad\u200b-name/SKILL.md", ".claude/skills/bad\u200b-name/SKILL.md"),
+            True,
+            id="ignored-alias-first",
         ),
         pytest.param(
-            ("skills/bad--name/SKILL.md", "skills/../skills/bad--name/SKILL.md"), True, id="ignored-alias-last"
+            (".claude/skills/bad\u200b-name/SKILL.md", ".claude/skills/../skills/bad\u200b-name/SKILL.md"),
+            True,
+            id="ignored-alias-last",
         ),
     ],
 )
@@ -466,21 +510,23 @@ def test_check_fix_preserves_ignore_decisions_for_each_original_path_spelling(
 ) -> None:
     """An ignored alias keeps its own decision when another spelling selects the same skill."""
     sandbox = Sandbox.create(tmp_path)
-    skill = write_skill(sandbox.case / "skills", "bad--name", "bad--name")
+    skill = write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
     original = skill.read_bytes()
-    (sandbox.case / ".pluginvalidatorignore").write_text("skills/../skills/bad--name/SKILL.md\n", encoding="utf-8")
+    (sandbox.case / ".pluginvalidatorignore").write_text(
+        ".claude/skills/../skills/bad\u200b-name/SKILL.md\n", encoding="utf-8"
+    )
 
     run = run_cli(("check", *paths, "--fix", "--json", "--show-progress"), sandbox)
 
     assert run.returncode == 0
     response = json.loads(run.stdout)
-    moved = sandbox.case / "skills" / "bad-name" / "SKILL.md"
+    moved = sandbox.case / ".claude/skills" / "bad-name" / "SKILL.md"
     if should_fix:
         assert moved.is_file()
         assert moved.read_bytes() != original
         assert not skill.exists()
-        assert {file["path"] for file in response["files"]} == {"skills/bad-name/SKILL.md"}
-        assert {fix["path"] for fix in response["fixes"]} == {"skills/bad-name/SKILL.md"}
+        assert {file["path"] for file in response["files"]} == {".claude/skills/bad-name/SKILL.md"}
+        assert {fix["path"] for fix in response["fixes"]} == {".claude/skills/bad-name/SKILL.md"}
     else:
         assert skill.is_file()
         assert skill.read_bytes() == original
@@ -492,10 +538,11 @@ def test_check_fix_preserves_ignore_decisions_for_each_original_path_spelling(
 def test_check_fix_follows_a_move_recorded_through_a_directory_symlink(tmp_path: Path) -> None:
     """The queued parent traversal and symlink-spelled mover identify the same physical folder."""
     sandbox = Sandbox.create(tmp_path)
-    skill = write_skill(sandbox.case / "actual" / "skills", "bad--name", "bad--name")
+    skill = write_skill(sandbox.case / "actual" / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
     (skill.parent / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
-    (sandbox.case / "link").symlink_to("actual/skills", target_is_directory=True)
-    paths = ("link/bad--name/SKILL.md", "link/../skills/bad--name/CLAUDE.md")
+    (sandbox.case / ".claude").mkdir()
+    (sandbox.case / ".claude/skills").symlink_to("../actual/.claude/skills", target_is_directory=True)
+    paths = (".claude/skills/bad\u200b-name/SKILL.md", ".claude/skills/../skills/bad\u200b-name/CLAUDE.md")
     assert {(sandbox.case / path).resolve(strict=True) for path in paths} == {skill, skill.parent / "CLAUDE.md"}
 
     run = run_cli(("check", *paths, "--fix", "--json", "--show-progress"), sandbox)
@@ -513,19 +560,19 @@ def test_check_fix_follows_a_move_recorded_through_a_directory_symlink(tmp_path:
 def test_check_fix_preserves_a_symlink_skill_directory_after_parent_traversal(tmp_path: Path) -> None:
     """Normalizing the parent traversal must keep the skill link as the directory being renamed."""
     sandbox = Sandbox.create(tmp_path)
-    skill = write_skill(sandbox.case / "actual", "bad--name", "bad--name")
-    (sandbox.case / "skills").mkdir()
-    old_link = sandbox.case / "bad--name"
-    old_link.symlink_to("actual/bad--name", target_is_directory=True)
-    selected = "skills/../bad--name/SKILL.md"
+    skill = write_skill(sandbox.case / "actual", "bad\u200b-name", "bad\u200b-name")
+    (sandbox.case / ".claude/skills/intermediate").mkdir(parents=True)
+    old_link = sandbox.case / ".claude/skills" / "bad\u200b-name"
+    old_link.symlink_to("../../actual/bad\u200b-name", target_is_directory=True)
+    selected = ".claude/skills/intermediate/../bad\u200b-name/SKILL.md"
     assert (sandbox.case / selected).resolve(strict=True) == skill
 
     run = run_cli(("check", selected, "--fix", "--json"), sandbox)
 
     assert run.returncode in {0, 1}
-    moved_link = sandbox.case / "bad-name"
+    moved_link = sandbox.case / ".claude/skills" / "bad-name"
     assert moved_link.is_symlink()
-    assert moved_link.readlink() == Path("actual/bad--name")
+    assert moved_link.readlink() == Path("../../actual/bad\u200b-name")
     assert not old_link.is_symlink()
     assert not old_link.exists()
     assert skill.parent.is_dir()
@@ -536,9 +583,29 @@ def test_check_fix_preserves_a_symlink_skill_directory_after_parent_traversal(tm
     assert all((sandbox.case / fix["path"]).is_file() for fix in response["fixes"])
 
 
-def test_check_fix_keeps_the_original_queued_file_when_an_alias_target_is_reused(tmp_path: Path) -> None:
+def test_check_fix_keeps_the_original_queued_file_when_an_alias_target_is_reused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cli_runner
+) -> None:
     """A later folder occupying the old alias target must not replace the file selected before fixing."""
+    # Retain this general relocation-engine invariant with portable fixers.
+    # A removal-only Claude repair cannot recreate an original refused name.
+    from skilllint import plugin_validator
+
+    original_validators = plugin_validator._get_validators_for_path
+    original_fixers = plugin_validator._get_fixers_for_path
+
+    def portable_validators(path: Path, *, platform: str | None = None) -> list[Validator]:
+        profile = None if platform in {"claude-code", "claude_code"} else platform
+        return original_validators(path, platform=profile)
+
+    def portable_fixers(validators: list[Validator], path: Path, *, platform: str | None = None) -> list[Validator]:
+        profile = None if platform in {"claude-code", "claude_code"} else platform
+        return original_fixers(validators, path, platform=profile)
+
+    monkeypatch.setattr(plugin_validator, "_get_validators_for_path", portable_validators)
+    monkeypatch.setattr(plugin_validator, "_get_fixers_for_path", portable_fixers)
     sandbox = Sandbox.create(tmp_path)
+    monkeypatch.chdir(sandbox.case)
     first = write_skill(sandbox.case / "skills", "a-b", "a--c")
     second = write_skill(sandbox.case / "skills", "a--b", "a--b")
     original_notes = "# Original first file\n"
@@ -547,7 +614,8 @@ def test_check_fix_keeps_the_original_queued_file_when_an_alias_target_is_reused
     (sandbox.case / "alias").symlink_to("skills/a-b", target_is_directory=True)
     assert (sandbox.case / "alias" / "CLAUDE.md").resolve(strict=True) == first.parent / "CLAUDE.md"
 
-    run = run_cli(
+    run = cli_runner.invoke(
+        plugin_validator.app,
         (
             "check",
             "skills/a-b/SKILL.md",
@@ -557,10 +625,9 @@ def test_check_fix_keeps_the_original_queued_file_when_an_alias_target_is_reused
             "--json",
             "--show-progress",
         ),
-        sandbox,
     )
 
-    assert run.returncode in {0, 1}
+    assert run.exit_code in {0, 1}
     response = json.loads(run.stdout)
     reported = [sandbox.case / file["path"] for file in response["files"]]
     moved_first = sandbox.case / "skills" / "a-c"
@@ -591,13 +658,13 @@ def test_check_fix_skips_a_file_gitignore_matches_only_at_its_new_path(tmp_path:
     """A file that becomes ignored once its folder is renamed is skipped in the same run."""
     sandbox = Sandbox.create(tmp_path)
     subprocess.run(["git", "init", "-q", str(sandbox.case)], check=True)
-    (sandbox.case / ".gitignore").write_text("skills/bad-name/CLAUDE.md\n", encoding="utf-8")
-    write_skill(sandbox.case / "skills", "bad--name", "bad--name")
-    (sandbox.case / "skills" / "bad--name" / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
+    (sandbox.case / ".gitignore").write_text(".claude/skills/bad-name/CLAUDE.md\n", encoding="utf-8")
+    write_skill(sandbox.case / ".claude/skills", "bad\u200b-name", "bad\u200b-name")
+    (sandbox.case / ".claude/skills" / "bad\u200b-name" / "CLAUDE.md").write_text("# Notes\n", encoding="utf-8")
 
     run = run_cli(("check", ".", "--fix", "--json", "--show-progress"), sandbox)
 
-    assert [file["path"] for file in json.loads(run.stdout)["files"]] == ["skills/bad-name/SKILL.md"]
+    assert [file["path"] for file in json.loads(run.stdout)["files"]] == [".claude/skills/bad-name/SKILL.md"]
 
 
 # --- the fixer contract ------------------------------------------------------

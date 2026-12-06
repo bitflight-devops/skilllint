@@ -69,14 +69,18 @@ def test_one_scan_regardless_of_human_display_flags(action_env, monkeypatch, moc
     assert log.index(f"::{token}::") < log.index("::notice ")
 
 
-def test_validation_failure_keeps_outputs_and_annotations(action_env, monkeypatch, capsys):
-    monkeypatch.setenv("INPUT_PATHS", str(FIXTURES / "invalid-skill/SKILL.md"))
+def test_validation_failure_keeps_outputs_and_annotations(action_env, monkeypatch, capsys, tmp_path):
+    path = tmp_path / "SKILL.md"
+    path.write_text((FIXTURES / "invalid-skill/SKILL.md").read_text() + "\n!`echo bad\x01value`\n")
+    monkeypatch.setenv("INPUT_PATHS", str(path))
     assert action_runner.run() == 1
     values = read_outputs(action_env)
     assert values["result"] == "failed"
     assert values["inspected-count"] == "1"
-    assert {"FM010", "SK005"} <= set(values["findings"].split())
-    assert "::error " in capsys.readouterr().out
+    assert "CB001" in values["findings"].split()
+    log = capsys.readouterr().out
+    assert "::error " in log
+    assert "title=CB001 [claude-code]" in log
 
 
 @pytest.mark.parametrize("absolute", [False, True])
@@ -84,7 +88,9 @@ def test_action_annotations_use_workspace_from_nested_cwd(action_env, monkeypatc
     directory = tmp_path / "plugins/demo"
     directory.mkdir(parents=True)
     path = directory / "SKILL.md"
-    path.write_text((FIXTURES / "invalid-skill/SKILL.md").read_text(encoding="utf-8"), encoding="utf-8")
+    path.write_text(
+        (FIXTURES / "invalid-skill/SKILL.md").read_text(encoding="utf-8") + "\n!`echo bad\x01value`\n", encoding="utf-8"
+    )
     monkeypatch.chdir(directory)
     monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
     monkeypatch.setenv("INPUT_PATHS", str(path) if absolute else "SKILL.md")
@@ -124,11 +130,12 @@ def test_zero_files_is_structured_zero(action_env, monkeypatch):
     assert values["findings"] == ""
 
 
-def test_fix_retains_all_codes_without_second_scan(action_env, monkeypatch, tmp_path, mocker):
-    source = Path(__file__).parents[3] / "tests/fixtures/action/skills/fixable-skill/SKILL.md"
+def test_fix_retains_repaired_code_without_second_scan(action_env, monkeypatch, tmp_path, mocker):
     destination = tmp_path / "skills/fixable-skill/SKILL.md"
     destination.parent.mkdir(parents=True)
-    destination.write_text(source.read_text())
+    destination.write_text(
+        "---\nname: fixable-skill\ndescription: Use when testing: an Action syntax fix.\n---\nBody.\n"
+    )
     monkeypatch.setenv("INPUT_PATHS", str(destination.parent))
     monkeypatch.setenv("INPUT_PLATFORM", "")
     monkeypatch.setenv("INPUT_FIX", "true")
@@ -138,7 +145,8 @@ def test_fix_retains_all_codes_without_second_scan(action_env, monkeypatch, tmp_
     assert scan.call_count == 1
     values = read_outputs(action_env)
     assert values["inspected-count"] == "1"
-    assert {"FM004", "FM007", "SK005"} <= set(values["findings"].split())
+    assert "FM009" in values["findings"].split()
+    assert "description: Use when testing: an Action syntax fix." not in destination.read_text()
 
 
 def test_hostile_human_log_is_suspended_and_output_values_cannot_inject(action_env, monkeypatch, capsys):

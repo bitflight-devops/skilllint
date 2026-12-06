@@ -58,7 +58,7 @@ def test_known_location_and_no_terminal_decoration(tmp_path: Path, color_args: t
         assert_plain(run)
         assert run.stdout == runs[0].stdout
         assert run.returncode == 1
-        assert b"invalid-skill/SKILL.md:2:1: error[FM010] name:" in run.stdout
+        assert b"invalid-skill/SKILL.md:2:1: error[FM010] [agentskills] name:" in run.stdout
         assert b"PASSED" not in run.stdout
         assert b"Summary" not in run.stdout
         assert b"FrontmatterValidator" not in run.stdout
@@ -108,9 +108,8 @@ def test_usage_errors_keep_stdout_empty(args: tuple[str, ...], tmp_path: Path) -
 def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "fixme/SKILL.md"
     path.parent.mkdir()
-    path.write_text(
-        "---\nname: fixme\ndescription: Use when testing the concise output format.\ntools:\n  - Read\n  - Grep\n---\nBody.\n"
-    )
+    original = "---\nname: fixme\ndescription: Use when testing: concise output.\n---\nBody.\n"
+    path.write_text(original)
     collect = Mock(wraps=plugin_validator.collect_validation_results)
     monkeypatch.setattr(plugin_validator, "collect_validation_results", collect)
     result = CliRunner().invoke(
@@ -119,7 +118,8 @@ def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     assert result.exit_code == 0
     assert collect.call_count == 1
-    assert "  - Read" not in path.read_text()
+    assert path.read_text() != original
+    assert "description: Use when testing: concise output." not in path.read_text()
     assert "FIXED" not in result.stdout
     assert "Fixes applied" not in result.stdout
 

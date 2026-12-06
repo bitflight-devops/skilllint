@@ -222,10 +222,14 @@ class TestInstalledCLIValidatesFixtures:
             f"Expected exit code 0 for valid skill.\nstdout: {result.stdout}\nstderr: {result.stderr}"
         )
 
-    def test_installed_cli_detects_invalid_fixture(self, temp_venv: Path) -> None:
+    def test_installed_cli_detects_invalid_fixture(self, temp_venv: Path, tmp_path: Path) -> None:
         """Installed CLI detects violations in invalid skill file."""
         skilllint_path = self._get_skilllint_path(temp_venv)
-        fixture_path = REPO_ROOT / "packages/skilllint/tests/fixtures/claude_code/invalid-skill/SKILL.md"
+        fixture_path = tmp_path / "SKILL.md"
+        fixture_path.write_text(
+            "---\nname: anthropic-skills\ndescription: Use when testing installed Claude diagnostics.\n---\nBody.\n",
+            encoding="utf-8",
+        )
 
         result = subprocess.run(
             [str(skilllint_path), "check", "--platform", "claude-code", str(fixture_path)],
@@ -234,10 +238,10 @@ class TestInstalledCLIValidatesFixtures:
             check=False,
         )
 
-        # The fixture name is `My_Skill!`, so FM010 must appear by name. A
+        # The reserved namespace is a Claude-specific refusal, so CC002 must appear. A
         # nonzero exit or unrelated stderr text is not evidence of the finding.
-        assert "FM010" in result.stdout + result.stderr, (
-            f"Expected FM010 violation for invalid skill.\n"
+        assert "CC002" in result.stdout + result.stderr, (
+            f"Expected CC002 violation for reserved Claude skill name.\n"
             f"exit_code: {result.returncode}\nstdout: {result.stdout}\nstderr: {result.stderr}"
         )
 
@@ -340,7 +344,7 @@ class TestViolationAuthorityInInstalledOutput:
             return venv_path / "Scripts" / "python.exe"
         return venv_path / "bin" / "python"
 
-    def test_authority_in_violation_output(self, temp_venv: Path) -> None:
+    def test_authority_in_violation_output(self, temp_venv: Path, tmp_path: Path) -> None:
         """CLI output includes authority metadata in violations.
 
         This test verifies the full chain:
@@ -370,7 +374,11 @@ violations = validate_file(fixture_path, adapters, platform_override="claude_cod
 print(json.dumps(violations))
 """
 
-        fixture_path = REPO_ROOT / "packages/skilllint/tests/fixtures/claude_code/invalid-skill/SKILL.md"
+        fixture_path = tmp_path / "SKILL.md"
+        fixture_path.write_text(
+            "---\nname: anthropic-skills\ndescription: Use when testing installed Claude diagnostics.\n---\nBody.\n",
+            encoding="utf-8",
+        )
 
         result = subprocess.run(
             [str(python_path), "-c", test_script, str(fixture_path)],
@@ -389,17 +397,17 @@ print(json.dumps(violations))
         except json.JSONDecodeError:
             pytest.fail(f"Invalid JSON output: {result.stdout}")
 
-        # Find FM010 violation
-        fm010_violations = [v for v in violations if v.get("code") == "FM010"]
-        assert len(fm010_violations) >= 1, f"Expected FM010 violation, got: {violations}"
+        # Find the sourced Claude namespace diagnostic
+        name_violations = [v for v in violations if v.get("code") == "CC002"]
+        assert len(name_violations) >= 1, f"Expected CC002 violation, got: {violations}"
 
         # Check authority metadata
-        violation = fm010_violations[0]
+        violation = name_violations[0]
         assert "authority" in violation, f"Missing 'authority' key in violation: {violation}"
         authority = violation["authority"]
         assert authority.get("origin"), f"Missing 'origin' in authority: {authority}"
-        # FM010 serves skills, agents and commands, so it registers an origin and
-        # no single vendor page; its per-claim URL is in provenance-registry.json.
+        # CC002 identifies the exact source authority separately from harness scope.
+        assert violation["platform"] == "claude-code"
         assert authority.get("reference", "not-empty"), f"Empty 'reference' in authority: {authority}"
 
     def test_schema_provenance_in_package(self, temp_venv: Path) -> None:

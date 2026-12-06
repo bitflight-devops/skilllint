@@ -43,6 +43,7 @@ class Finding(Strict):
     severity: Literal["error", "warning", "info"]
     message: str
     field: str
+    platform: str | None = None
     source_location: Location | None = None
     suggestion: str | None = None
     docs_url: str | None = None
@@ -87,13 +88,17 @@ def test_findings_and_status_match_legacy_json(args: tuple[str, ...], tmp_path: 
             issue.field,
             issue.suggestion,
             issue.docs_url,
+            issue.platform,
         )
         for file in response.files
         for validator in file.validators
         for issue in validator.issues
     )
     assert (
-        sorted((r.path, r.validator, r.code, r.severity, r.message, r.field, r.suggestion, r.docs_url) for r in records)
+        sorted(
+            (r.path, r.validator, r.code, r.severity, r.message, r.field, r.suggestion, r.docs_url, r.platform)
+            for r in records
+        )
         == expected
     )
 
@@ -223,10 +228,7 @@ def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyP
     """Recording the human view of a fix run never starts a second scan."""
     path = tmp_path / "fixme/SKILL.md"
     path.parent.mkdir()
-    path.write_text(
-        "---\nname: fixme\ndescription: >-\n  Use when testing. A multiline description for the fixture.\n"
-        "tools:\n  - Read\n  - Grep\n---\nBody.\n"
-    )
+    path.write_text("---\nname: fixme\ndescription: Use when: testing the json-lines output format.\n---\nBody.\n")
     collect = Mock(wraps=plugin_validator.collect_validation_results)
     monkeypatch.setattr(plugin_validator, "collect_validation_results", collect)
     result = CliRunner().invoke(
@@ -235,7 +237,7 @@ def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     assert result.exit_code == 0
     assert collect.call_count == 1
-    assert "  - Read" not in path.read_text()
+    assert "description: Use when:" not in path.read_text()
 
 
 def test_exit_status_comes_from_results_not_visible_findings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
