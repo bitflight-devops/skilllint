@@ -45,7 +45,8 @@ def test_provider_scan_reports_command_yaml_errors(tmp_path: Path, relative: str
 
     output = _check(provider)
 
-    assert '"code":"FM002"' in output
+    assert '"code":"CC001"' in output
+    assert '"severity":"warning"' in output
     assert relative in output
 
 
@@ -66,16 +67,16 @@ def test_command_source_map_is_scanned_instead_of_default_directory(tmp_path: Pa
 
     output = _check(tmp_path)
 
-    assert '"code":"FM002"' in output
+    assert '"code":"CC001"' in output
     assert "custom/deploy.md" in output
-    assert not any('"code":"FM002"' in line and "commands/ignored.md" in line for line in output.splitlines())
+    assert not any('"code":"CC001"' in line and "commands/ignored.md" in line for line in output.splitlines())
 
 
 def test_inline_commands_map_does_not_scan_default_commands(tmp_path: Path) -> None:
     _manifest(tmp_path, {"commands": {"about": {"content": "Show the plugin version."}}})
     _write(tmp_path, "commands/ignored.md", "---\ndescription: [broken\n---\nIgnored.\n")
 
-    assert '"code":"FM002"' not in _check(tmp_path)
+    assert '"code":"CC001"' not in _check(tmp_path)
 
 
 @pytest.mark.parametrize("platform_options", [[], ["--platform", "claude-code"]])
@@ -89,8 +90,9 @@ def test_filtered_command_source_map_reports_custom_source_yaml_error(
         app, ["check", *platform_options, "--filter-type", "commands", "--output-format", "json-lines", str(tmp_path)]
     )
 
-    assert result.exit_code == 1, result.output
-    assert '"code":"FM002"' in result.output
+    assert result.exit_code == 0, result.output
+    assert '"code":"CC001"' in result.output
+    assert '"severity":"warning"' in result.output
     assert "custom/deploy.md" in result.output
 
 

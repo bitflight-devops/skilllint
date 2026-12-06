@@ -56,10 +56,11 @@ review does not infer Kimi or Hermes behavior from Claude documentation.
 | Commands and plugin component discovery/shape | Scan runtime, PL and PR rules | [Plugin components](https://code.claude.com/docs/en/plugins/components.md) and [manifest reference](https://code.claude.com/docs/en/plugins/manifest-reference.md) |
 | Sourced authoring recommendations | PD004/PD005/PD006 | [Supporting files](https://code.claude.com/docs/en/skills.md#add-supporting-files), [reference contents](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-a-table-of-contents), and [one-hop references](https://agentskills.io/specification.md#file-references); informational, not load errors |
 
-The versioned `schemas/claude_code/v2.json` catalog records reviewed skill
-fields and their scope. The adapter selects it explicitly; v1 remains available
-to pinned schema consumers. Non-skill metadata copied into v2 retains its
-individual audit dates and is not claimed as newly reviewed runtime behavior.
+The versioned `schemas/claude_code/v3.json` catalog records reviewed skill and
+legacy command fields and their scope. The adapter selects it explicitly; v1
+and v2 remain available to pinned schema consumers. Other metadata copied
+into v3 retains its individual audit dates and is not claimed as newly
+reviewed runtime behavior.
 `schemas/provenance-registry.json` records executable constant locators and
 expected values for sourced limits. Locator tests guard those claims.
 
@@ -80,12 +81,26 @@ runtime output remains a different boundary from its source configuration.
 
 Hook matcher syntax uses JavaScript regular expressions; this Python linter does not claim full ECMAScript regex validation. Hook-limit findings are single-skill lower bounds: cross-skill session totals depend on invocation history.
 
-Legacy command discovery and manifest shapes are covered here, but the full
-command runtime profile needs a separate review. The guide says command files
-support skill frontmatter except name and paths; the older command model still
-requires YAML and description. Filename-based invocation, optional metadata,
-ignored fields and injected commands must be reviewed together before claiming
-equivalence with the skill profile.
+The follow-up command-file review uses baseline
+`33c4e74329706a08cef2ed5803443c33668a8417` and the same verified source bytes.
+Legacy command files now share optional Claude metadata, listing, fork,
+permission, injection and embedded hook checks with skills. `name` and `paths`
+are ignored in commands and receive CC004 advisories; no portable name rule or
+fixer rewrites those values. Valid tool lists and multiline text survive
+`--fix`; safe colon quoting remains available. Command invocation names come
+from the filename and colon-separated subdirectories, or from manifest map
+keys for mapped source files. CC002 diagnoses refused local invocation names
+without applying the skill-only `synced` reservation. Nested command filters
+and nested slash references are covered by public CLI regressions. NR001
+remains a Skilllint reference-resolution opinion, not a sourced Claude load
+error.
+
+Manifest inline command bodies and metadata overrides remain a separate
+validation boundary needing review. The source's flat-file/directory wording
+does not establish recursive custom manifest directory semantics. Runtime
+prompt-size rejection includes substituted invocation arguments; raw file size
+alone does not establish that boundary. These limits prevent claiming complete
+legacy command/runtime equivalence.
 
 Marketplace-internal shared symlinks have an installation-origin exception
 in the vendor guide. A source tree alone does not always identify whether it

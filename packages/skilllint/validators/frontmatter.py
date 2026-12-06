@@ -195,14 +195,11 @@ def _check_name_field_format(
     errors: list[ValidationIssue],
     warnings: list[ValidationIssue],
 ) -> None:
-    """Emit FM010 for the ``name`` field on any frontmatter-bearing file type.
+    """Emit FM010 for portable skill and agent ``name`` fields.
 
-    Runs for skills, agents and commands alike. ``SkillFrontmatter`` and
-    ``AgentFrontmatter`` declare ``name`` with the same pattern constraint, so
-    for those types the Pydantic path usually reports FM010 first and the
-    duplicate guard below suppresses a second copy. ``CommandFrontmatter``
-    declares no ``name`` field (it is accepted as an extra), so this call is the
-    only FM010 source for ``commands/*.md``.
+    Their models declare the same name pattern, so the Pydantic path usually
+    reports FM010 first and the duplicate guard suppresses a second copy.
+    Native Claude commands bypass this path because their name is ignored.
 
     Args:
         data: Parsed frontmatter dict.
@@ -519,8 +516,10 @@ class FrontmatterValidator:
                 ),
             )
 
-        if self.platform in {"claude-code", "claude_code"} and file_type == FileType.SKILL:
-            return self._validate_claude_skill(path, content, info)
+        if file_type == FileType.COMMAND or (
+            self.platform in {"claude-code", "claude_code"} and file_type == FileType.SKILL
+        ):
+            return self._validate_claude_skill(path, content, info, command=file_type == FileType.COMMAND)
 
         frontmatter_text, start_line, _end_line = self._extract_frontmatter(content)
         if frontmatter_text is None:
@@ -575,8 +574,10 @@ class FrontmatterValidator:
             content=content,
         )
 
-    def _validate_claude_skill(self, path: Path, content: str, repair_info: list[ValidationIssue]) -> ValidationResult:
-        """Check Claude skill metadata without importing packaging constraints.
+    def _validate_claude_skill(
+        self, path: Path, content: str, repair_info: list[ValidationIssue], *, command: bool = False
+    ) -> ValidationResult:
+        """Check Claude capability metadata without importing packaging constraints.
 
         Claude Code reads fields only from a first-line delimiter. Missing or
         malformed YAML does not stop the skill body from loading; malformed
@@ -587,6 +588,8 @@ class FrontmatterValidator:
         body = content
         data: dict[str, YamlValue] = {}
         issues: list[ValidationIssue] = []
+        kind = "command" if command else "skill"
+        syntax_scope = "claude-code" if command else "agentskills"
         if lines and lines[0].rstrip("\r\n") == "---":
             closing = next(
                 (index for index, line in enumerate(lines[1:], start=1) if line.rstrip("\r\n").rstrip(" \t") == "---"),
@@ -598,8 +601,9 @@ class FrontmatterValidator:
                         code="CC001",
                         field="(yaml)",
                         severity="warning",
-                        message="Unclosed skill frontmatter: Claude Code loads the content without the intended metadata",
+                        message=f"Unclosed {kind} frontmatter: Claude Code loads the content without the intended metadata",
                         docs_url=rule_reference("CC001"),
+                        platform="claude-code",
                     )
                 )
             else:
@@ -612,7 +616,7 @@ class FrontmatterValidator:
                     # treating recovered fields as metadata Claude actually read.
                     colon_fields = safe_load_yaml_with_colon_fix(text)[2]
                     issues.extend(
-                        issue.model_copy(update={"platform": "agentskills"})
+                        issue.model_copy(update={"platform": syntax_scope})
                         for issue in _fm009_recovery_warnings(colon_fields)
                     )
                     issues.append(
@@ -620,8 +624,9 @@ class FrontmatterValidator:
                             code="CC001",
                             field="(yaml)",
                             severity="warning",
-                            message=f"Invalid skill YAML: Claude Code loads the skill with no fields set ({exc})",
+                            message=f"Invalid {kind} YAML: Claude Code loads the {kind} with no fields set ({exc})",
                             docs_url=rule_reference("CC001"),
+                            platform="claude-code",
                         )
                     )
                 else:
@@ -633,14 +638,15 @@ class FrontmatterValidator:
                                 code="CC001",
                                 field="(yaml)",
                                 severity="warning",
-                                message="Claude Code skill frontmatter must be a map for its fields to apply",
+                                message=f"Claude Code {kind} frontmatter must be a map for its fields to apply",
                                 docs_url=rule_reference("CC001"),
+                                platform="claude-code",
                             )
                         )
-        issues.extend(check_claude_skill(data, path, body))
+        issues.extend(check_claude_skill(data, path, body, command=command))
         errors = [issue for issue in issues if issue.severity == "error"]
         warnings = [issue for issue in issues if issue.severity == "warning"]
-        info = [issue.model_copy(update={"platform": "agentskills"}) for issue in repair_info]
+        info = [issue.model_copy(update={"platform": syntax_scope}) for issue in repair_info]
         info.extend(issue for issue in issues if issue.severity == "info")
         hooks = data.get("hooks")
         if isinstance(hooks, dict):
@@ -648,8 +654,13 @@ class FrontmatterValidator:
             errors.extend(hook_result.errors)
             warnings.extend(hook_result.warnings)
             info.extend(hook_result.info)
-        result = _build_validation_result(errors=errors, warnings=warnings, info=info)
-        return _with_frontmatter_locations(result, path, text, line_offset=1 if text else None, content=content)
+        return _with_frontmatter_locations(
+            _build_validation_result(errors=errors, warnings=warnings, info=info),
+            path,
+            text,
+            line_offset=1 if text else None,
+            content=content,
+        )
 
     def _validate_pydantic_model(
         self,
@@ -733,7 +744,10 @@ class FrontmatterValidator:
         Returns:
             List of human-readable descriptions of fixes applied
         """
-        if self.platform in {"claude-code", "claude_code"} and FileType.detect_file_type(path) == FileType.SKILL:
+        file_type = FileType.detect_file_type(path)
+        if file_type == FileType.COMMAND or (
+            self.platform in {"claude-code", "claude_code"} and file_type == FileType.SKILL
+        ):
             return self._fix_claude_yaml(path)
 
         try:
@@ -742,7 +756,6 @@ class FrontmatterValidator:
             return []
 
         # Detect file type
-        file_type = FileType.detect_file_type(path)
         if file_type == FileType.UNKNOWN:
             file_type = FileType.SKILL
 
@@ -974,7 +987,12 @@ class NameFormatValidator:
         Returns:
             ValidationResult with errors for invalid name format
         """
-        if self.platform in {"claude-code", "claude_code"} and FileType.detect_file_type(path) == FileType.SKILL:
+        file_type = FileType.detect_file_type(path)
+        if file_type == FileType.COMMAND:
+            # Claude command invocation is derived from its filename. The
+            # ignored frontmatter name must not become a portable name error.
+            return ValidationResult(passed=True, errors=[], warnings=[], info=[])
+        if self.platform in {"claude-code", "claude_code"} and file_type == FileType.SKILL:
             issues = check_cc002({}, path)
             return ValidationResult(
                 passed=not any(issue.severity == "error" for issue in issues),
@@ -983,6 +1001,10 @@ class NameFormatValidator:
                 info=[],
             )
 
+        return self._validate_portable_name(path)
+
+    def _validate_portable_name(self, path: Path) -> ValidationResult:
+        """Check authored name values for capabilities with portable name rules."""
         errors: list[ValidationIssue] = []
         warnings: list[ValidationIssue] = []
         info: list[ValidationIssue] = []
@@ -1052,7 +1074,10 @@ class NameFormatValidator:
             List of fix descriptions, or empty if nothing was fixed
         """
         self.moved_to = None
-        if self.platform in {"claude-code", "claude_code"} and FileType.detect_file_type(path) == FileType.SKILL:
+        file_type = FileType.detect_file_type(path)
+        if file_type == FileType.COMMAND:
+            return []
+        if self.platform in {"claude-code", "claude_code"} and file_type == FileType.SKILL:
             return self._fix_claude_folder(path)
         fixes = self._try_fix_name_format(path)
         return fixes if fixes is not None else []

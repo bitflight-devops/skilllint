@@ -161,8 +161,8 @@ class SkillFrontmatter(BaseModel):
         return v
 
 
-class ClaudeSkillFrontmatter(BaseModel):
-    """Claude Code's local skill metadata, distinct from AgentSkills packaging.
+class ClaudeCapabilityFrontmatter(BaseModel):
+    """Optional metadata shared by Claude skill and command files.
 
     Source: https://code.claude.com/docs/en/skills.md#frontmatter-reference
     All fields are optional. Unknown keys are ignored by Claude Code; the
@@ -172,7 +172,6 @@ class ClaudeSkillFrontmatter(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    name: StrictStr | None = None
     description: StrictStr | None = None
     when_to_use: StrictStr | None = None
     argument_hint: StrictStr | None = Field(None, alias="argument-hint")
@@ -187,7 +186,6 @@ class ClaudeSkillFrontmatter(BaseModel):
     agent: StrictStr | None = None
     background: bool | None = None
     hooks: dict[str, JsonValue] | None = None
-    paths: StrictStr | list[StrictStr] | None = None
     shell: Literal["bash", "powershell"] | None = None
     # Free-form YAML data: only the outer mapping shape is a Claude contract.
     metadata: dict[object, object] | None = None
@@ -195,42 +193,20 @@ class ClaudeSkillFrontmatter(BaseModel):
     compatibility: StrictStr | None = Field(None, max_length=500)
 
 
-class CommandFrontmatter(BaseModel):
-    """Pydantic model for commands/*.md frontmatter validation."""
+class ClaudeSkillFrontmatter(ClaudeCapabilityFrontmatter):
+    """Skill directories also support command aliases and path activation."""
 
-    model_config = ConfigDict(extra="allow")
+    name: StrictStr | None = None
+    paths: StrictStr | list[StrictStr] | None = None
 
-    description: str
-    argument_hint: str | None = Field(None, alias="argument-hint")
-    allowed_tools: str | None = Field(None, alias="allowed-tools")
-    model: str | None = None
-    context: Literal["fork"] | None = None
-    agent: str | None = None
-    hooks: dict[str, Any] | None = None
 
-    @field_validator("allowed_tools", mode="before")
-    @classmethod
-    def normalize_comma_separated(cls, v: object) -> str | None:
-        """Convert YAML arrays to comma-separated strings.
+class CommandFrontmatter(ClaudeCapabilityFrontmatter):
+    """Commands share skill metadata except the ignored name and paths keys.
 
-        Returns:
-            Normalized comma-separated string or None.
-        """
-        if isinstance(v, list):
-            return ", ".join(str(x) for x in v)
-        return v if isinstance(v, str) else None
-
-    @field_validator("description", mode="before")
-    @classmethod
-    def normalize_single_line(cls, v: object) -> str | None:
-        """Collapse multiline descriptions to single line.
-
-        Returns:
-            Normalized single-line string or None.
-        """
-        if isinstance(v, str) and "\n" in v:
-            return " ".join(v.split())
-        return v if isinstance(v, str) else None
+    Source: https://code.claude.com/docs/en/skills.md#frontmatter-reference
+    The command's filename supplies its invocation name. Extra keys remain
+    available to author tooling and are not coerced into runtime fields.
+    """
 
 
 class AgentFrontmatter(BaseModel):
