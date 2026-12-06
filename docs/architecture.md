@@ -10,7 +10,9 @@ validator protocol, and shared value aliases) are owned by `models.py`.
 `policy.py` owns configuration discovery, threshold/severity policy, and
 suppression filtering. `frontmatter_core.py` owns frontmatter schema contracts
 and the frontmatter-exempt filename set. `file_types.py` owns scan/file-type
-and frontmatter-requirement classification. `plugin_manifest.py` owns cached
+and frontmatter-requirement classification. `frontmatter_delimiters.py` owns
+dependency-free metadata/body boundaries shared by parsing, token counting,
+namespace references, and fixing. `plugin_manifest.py` owns cached
 plugin manifest decoding. `frontmatter_yaml.py` owns YAML parsing/repair
 and SKILL.md document parsing. `scan_runtime.py` owns path discovery and
 plugin/marketplace root ancestry. `fixing.py` owns fail-closed fixer

@@ -23,21 +23,12 @@ Rule IDs and default severities:
 
 from __future__ import annotations
 
-import re
 from typing import Literal
 
+from skilllint.frontmatter_delimiters import markdown_body
 from skilllint.models import ValidationIssue
 from skilllint.rule_registry import skilllint_rule
 from skilllint.token_counter import count_tokens
-
-# ---------------------------------------------------------------------------
-# Spec sources
-# ---------------------------------------------------------------------------
-
-#: Matches the closing ``---`` delimiter of a YAML frontmatter block.  Searched
-#: against ``content[3:]`` so the opening delimiter cannot match itself.  Same
-#: expression ``extract_frontmatter()`` uses, so both agree where the body starts.
-_FRONTMATTER_CLOSE_RE = re.compile(r"\n---\s*\n")
 
 
 def _make_issue(
@@ -111,8 +102,7 @@ def check_tc001(content: str) -> list[ValidationIssue]:
     """
     # Body starts after the closing ---; an absent or unterminated frontmatter
     # block means the whole file counts as body.
-    end_match = _FRONTMATTER_CLOSE_RE.search(content[3:]) if content.startswith("---") else None
-    body = content[end_match.end() + 3 :] if end_match else content
+    body = markdown_body(content)
 
     total_tokens = count_tokens(content)
     body_tokens = count_tokens(body)

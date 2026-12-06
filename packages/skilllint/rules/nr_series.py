@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 
 import msgspec
 
+from skilllint.frontmatter_delimiters import markdown_body
 from skilllint.rule_registry import _make_issue, skilllint_rule
 
 if TYPE_CHECKING:
@@ -74,16 +75,7 @@ def _extract_body(content: str) -> str:
         Body text after the closing ``---`` delimiter, or the full content
         if no frontmatter is present
     """
-    if not content.startswith("---"):
-        return content
-
-    # Find closing delimiter
-    end_match = re.search(r"\n---\s*\n", content[3:])
-    if not end_match:
-        return content
-
-    # Return everything after the closing ---
-    return content[3 + end_match.end() :]
+    return markdown_body(content)
 
 
 def _find_plugins_root(path: Path) -> Path | None:

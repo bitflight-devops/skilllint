@@ -62,6 +62,10 @@ def test_claude_extension_shapes_are_not_portable_spec_errors(
         ("metadata", "{1: value}"),
         ("license", "42"),
         ("allowed-tools", "[Read, Write]"),
+        ("compatibility", "null"),
+        ("metadata", "null"),
+        ("allowed-tools", "null"),
+        ("license", "null"),
     ],
 )
 def test_six_field_portable_shapes_are_checked_as_shared_conformance(
@@ -100,6 +104,26 @@ def test_claude_keeps_its_accepted_optional_metadata_shapes(tmp_path: Path) -> N
 
     assert status == 0
     assert not any(issue["code"] in {"CC001", "FM005", "FM007"} for issue in findings)
+
+
+@pytest.mark.parametrize("platform", [None, "claude-code", "codex", "cursor"])
+def test_absent_optional_fields_remain_accepted(tmp_path: Path, platform: str | None) -> None:
+    target = _skill(tmp_path, "")
+
+    status, findings = _check(target, platform)
+
+    assert status == 0
+    assert not any(issue["severity"] == "error" for issue in findings)
+
+
+@pytest.mark.parametrize("field", ["compatibility", "metadata", "allowed-tools", "license"])
+def test_claude_optional_null_behavior_is_unchanged(tmp_path: Path, field: str) -> None:
+    target = _skill(tmp_path, f"{field}: null")
+
+    status, findings = _check(target, "claude-code")
+
+    assert status == 0
+    assert not any(issue["code"] in {"CC001", "FM005"} for issue in findings)
 
 
 @pytest.mark.parametrize("platform", [None, "claude-code", "codex", "cursor"])
