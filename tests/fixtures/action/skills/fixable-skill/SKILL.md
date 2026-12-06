@@ -2,6 +2,6 @@
 name: fixable-skill
 description: |
   Exercise grouped Action fix findings.
-tools: [Read]
+allowed-tools: Read
 ---
 Follow the supplied task.

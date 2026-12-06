@@ -214,6 +214,74 @@ def test_public_skill_reports_invalid_embedded_hook(cli_runner: CliRunner, tmp_p
     assert any(json.loads(line)["code"] == "HK003" for line in result.stdout.splitlines())
 
 
+@pytest.mark.parametrize("platform", [None, "claude-code"])
+@pytest.mark.parametrize("exec_form", [False, True])
+@pytest.mark.parametrize("escaped_path", ["./missing\\0script.sh", "./bad\\uD800script.sh"])
+def test_public_skill_reports_nul_hook_path_without_crashing(
+    cli_runner: CliRunner, tmp_path: Path, platform: str | None, exec_form: bool, escaped_path: str
+) -> None:
+    path = tmp_path / "probe" / "SKILL.md"
+    path.parent.mkdir()
+    args_field = "\n          args: []" if exec_form else ""
+    path.write_text(
+        "---\nname: probe\ndescription: Use when checking hook path diagnostics.\n"
+        "hooks:\n  PreToolUse:\n    - hooks:\n        - type: command\n"
+        f'          command: "{escaped_path}"' + args_field + "\n---\nFollow the instructions.\n"
+    )
+    args = ["check", "--output-format", "json-lines", str(path)]
+    if platform:
+        args.extend(["--platform", platform])
+    result = cli_runner.invoke(app, args)
+    assert result.exit_code == 1
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    assert any(finding["code"] == "HK004" and finding["platform"] == "claude-code" for finding in findings)
+    assert "Traceback" not in result.output
+
+
+@pytest.mark.parametrize(
+    "command", ["./script#one.sh --check", "'./script#one.sh' --check", "./script#one.sh # ignored && ./missing.sh"]
+)
+def test_public_hook_keeps_midword_hash_and_ignores_boundary_comment(
+    cli_runner: CliRunner, tmp_path: Path, command: str
+) -> None:
+    script = tmp_path / "script#one.sh"
+    # This file would create a sentinel if a validator executed it.
+    sentinel = tmp_path / "never-run"
+    script.write_text(f"#!/bin/sh\ntouch '{sentinel}'\n")
+    script.chmod(0o755)
+    path = tmp_path / "hooks.json"
+    path.write_text(json.dumps({"hooks": _hooks({"type": "command", "command": command})}))
+    result = cli_runner.invoke(app, ["check", "--platform", "claude-code", "--output-format", "json-lines", str(path)])
+    assert result.exit_code == 0, result.output
+    assert not sentinel.exists()
+    assert not result.stdout
+
+
+def test_public_hook_still_reports_missing_script_before_boundary_comment(
+    cli_runner: CliRunner, tmp_path: Path
+) -> None:
+    path = tmp_path / "hooks.json"
+    path.write_text(
+        json.dumps({"hooks": _hooks({"type": "command", "command": "./missing#one.sh # ignored && ./other.sh"})})
+    )
+    result = cli_runner.invoke(app, ["check", "--platform", "claude-code", "--output-format", "json-lines", str(path)])
+    assert result.exit_code == 1, result.output
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    assert [finding["code"] for finding in findings] == ["HK004"]
+    assert "missing#one.sh" in findings[0]["suggestion"]
+
+
+def test_public_hook_reports_symlink_loop_without_crashing(cli_runner: CliRunner, tmp_path: Path) -> None:
+    script = tmp_path / "loop.sh"
+    script.symlink_to(script.name)
+    path = tmp_path / "hooks.json"
+    path.write_text(json.dumps({"hooks": _hooks({"type": "command", "command": "./loop.sh"})}))
+    result = cli_runner.invoke(app, ["check", "--platform", "claude-code", "--output-format", "json-lines", str(path)])
+    assert result.exit_code == 1
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    assert [finding["code"] for finding in findings] == ["HK004"]
+
+
 @pytest.mark.parametrize(("count", "exceeds"), [(1024, False), (1025, True)])
 def test_single_skill_hook_count_budget_warns_only_above_limit(tmp_path: Path, count: int, exceeds: bool) -> None:
     handlers: list[JsonValue] = [{"type": "command", "command": "echo okay"} for _ in range(count)]

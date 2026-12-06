@@ -24,6 +24,13 @@ a 1024-character description. Both contracts remain useful. Shared portability
 findings are labelled `agentskills`; they do not establish that Claude refuses
 to load the skill. Explicit `--platform claude-code` uses the Code contract.
 
+The shared metadata model checks the specification's six fields: name,
+description, license, compatibility, metadata and allowed-tools. Compatibility
+has the documented 1–500 character range; metadata maps strings to strings;
+allowed-tools is a string. Claude accepts additional forms, including tool
+lists and free-form metadata values, through its separate profile. Unknown
+harness extensions do not acquire shared field-shape restrictions.
+
 Upload/packaging, local, synced, plugin and MCP delivery are different targets.
 For example, fields accepted locally can be rejected during claude.ai/API
 packaging, and MCP skills ignore several local frontmatter features. This
@@ -72,6 +79,13 @@ Permission-pattern diagnostics do not guarantee unattended execution. A hook's
 runtime output remains a different boundary from its source configuration.
 
 Hook matcher syntax uses JavaScript regular expressions; this Python linter does not claim full ECMAScript regex validation. Hook-limit findings are single-skill lower bounds: cross-skill session totals depend on invocation history.
+
+Legacy command discovery and manifest shapes are covered here, but the full
+command runtime profile needs a separate review. The guide says command files
+support skill frontmatter except name and paths; the older command model still
+requires YAML and description. Filename-based invocation, optional metadata,
+ignored fields and injected commands must be reviewed together before claiming
+equivalence with the skill profile.
 
 Marketplace-internal shared symlinks have an installation-origin exception
 in the vendor guide. A source tree alone does not always identify whether it

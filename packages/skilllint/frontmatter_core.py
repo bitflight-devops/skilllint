@@ -57,6 +57,7 @@ from pydantic import (
     field_validator,
 )
 
+from skilllint._spec_constants import MAX_COMPATIBILITY_LENGTH, MAX_NAME_LENGTH
 from skilllint.limits import DESCRIPTION_MAX_LENGTH
 
 if TYPE_CHECKING:
@@ -114,44 +115,24 @@ _ECMASCRIPT_TRIM_CHARS = (
 
 
 class SkillFrontmatter(BaseModel):
-    """Pydantic model for SKILL.md frontmatter validation.
+    """Portable Agent Skills frontmatter, with unrecognized extensions retained.
 
-    Source: .claude/skills/claude-skills-overview-2026/SKILL.md lines 52-67
+    Source: https://agentskills.io/specification.md#frontmatter
+    The six standard fields belong here. Harness-specific extension shapes
+    belong to their own models, such as ClaudeSkillFrontmatter.
     """
 
     model_config = ConfigDict(extra="allow")
 
-    name: str | None = Field(None, max_length=64, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
+    name: StrictStr | None = Field(None, max_length=MAX_NAME_LENGTH, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
     # agentskills.io/specification.md: description Required=Yes, max 1024 chars, non-empty
-    description: str = Field(min_length=1, max_length=MAX_DESCRIPTION_LENGTH)
-    argument_hint: str | None = Field(None, alias="argument-hint")
-    allowed_tools: str | None = Field(None, alias="allowed-tools")
-    model: str | None = None
-    # No `skills` field: the agentskills.io specification defines exactly six
-    # SKILL.md properties (name, description, license, compatibility,
-    # metadata, allowed-tools) and `skills` is not among them -- it is
-    # documented only as subagent frontmatter (sub-agents.md). FM008 was
-    # deleted in #105 for asserting a `skills` shape on SKILL.md for the same
-    # reason. `model_config.extra = "allow"` still captures an authored
-    # `skills:` key untouched, with no CSV coercion of a YAML list -- the
-    # same silent-mutation concern #147 fixed on the agent side (#151).
-    context: Literal["fork"] | None = None
-    agent: str | None = None
-    user_invocable: bool | None = Field(None, alias="user-invocable")
-    disable_model_invocation: bool | None = Field(None, alias="disable-model-invocation")
-    hooks: dict[str, Any] | None = None
-
-    @field_validator("allowed_tools", mode="before")
-    @classmethod
-    def normalize_comma_separated(cls, v: object) -> str | None:
-        """Convert YAML arrays to comma-separated strings.
-
-        Returns:
-            Normalized comma-separated string or None.
-        """
-        if isinstance(v, list):
-            return ", ".join(str(x) for x in v)
-        return v if isinstance(v, str) else None
+    description: StrictStr = Field(min_length=1, max_length=MAX_DESCRIPTION_LENGTH)
+    license: StrictStr | None = None
+    # Specification: compatibility is 1 to 500 characters when provided;
+    # metadata maps string keys to string values; allowed-tools is a string.
+    compatibility: StrictStr | None = Field(None, min_length=1, max_length=MAX_COMPATIBILITY_LENGTH)
+    metadata: dict[StrictStr, StrictStr] | None = None
+    allowed_tools: StrictStr | None = Field(None, alias="allowed-tools")
 
     @field_validator("description", mode="before")
     @classmethod
@@ -369,7 +350,7 @@ def extract_frontmatter(content: str) -> tuple[str | None, int, int]:
     if not content.startswith("---"):
         return None, 0, 0
 
-    end_match = re.search(r"\n---\s*\n", content[3:])
+    end_match = re.search(r"\n---[ \t]*(?:\r?\n|$)", content[3:])
     if not end_match:
         return None, 0, 0
 

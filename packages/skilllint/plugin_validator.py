@@ -981,7 +981,7 @@ def _adapter_native_violations(
         code = str(violation.get("code", ""))
         if root is not None and _is_suppressed(policy.ignore, path, root, code):
             continue
-        scoped = {**violation, "platform": violation.get("platform") or platform}
+        scoped = {**violation, "platform": platform}
         if policy.severity.get(code) in {"warning", "info"}:
             scoped["severity"] = policy.severity[code]
         routed.append(scoped)

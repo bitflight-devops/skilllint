@@ -563,6 +563,8 @@ def _manifest_filter_type_is_malformed(raw_manifest: dict | None, filter_type: s
     if filter_type not in raw_manifest:
         return False
     declared_paths = raw_manifest[filter_type]
+    if filter_type == "commands" and isinstance(declared_paths, dict):
+        return False
     return not isinstance(declared_paths, (str, list)) or (
         isinstance(declared_paths, list) and any(not isinstance(path, str) for path in declared_paths)
     )
@@ -592,7 +594,11 @@ def _manifest_filter_type_paths(
     if _manifest_filter_type_is_malformed(raw_manifest, filter_type):
         return [manifest_path]
     declared_paths = declared_paths or []
-    targets: list[Path] = []
+    # Command maps can contain inline entries with no source path. Retain the
+    # manifest target so filtering does not hide invalid map-entry contracts.
+    targets: list[Path] = (
+        [manifest_path] if kind == "commands" and isinstance((raw_manifest or {}).get("commands"), dict) else []
+    )
     directory_root = directory.resolve()
     for declared_path in declared_paths:
         target = directory / declared_path
@@ -709,6 +715,7 @@ def _resolve_filter_and_expand_paths(
     """
     _validate_filter_options(filter_glob, filter_type)
 
+    manifest_adapters = (platform_adapter,) if platform_adapter is not None else tuple(platform_adapters or ())
     expanded_paths: list[Path] = []
     is_batch = False
     for path in paths:
@@ -724,10 +731,14 @@ def _resolve_filter_and_expand_paths(
         if resolved_glob is not None and path.is_dir():
             matched = _glob_excluding(path, resolved_glob)
             matched = _platform_matching_paths(matched, path, platform_adapter, platform_adapters)
-            matched.extend(_manifest_filter_type_paths(path, filter_type, platform_adapter))
             if filter_type == "skills" and platform_adapter is None:
                 matched = [match.parent for match in matched]
-            expanded_paths.extend(matched)
+            matched.extend(
+                target
+                for adapter in manifest_adapters
+                for target in _manifest_filter_type_paths(path, filter_type, adapter)
+            )
+            expanded_paths.extend(dict.fromkeys(matched))
             is_batch = True
         elif resolved_glob is None and path.is_dir():
             if platform_adapter is None:

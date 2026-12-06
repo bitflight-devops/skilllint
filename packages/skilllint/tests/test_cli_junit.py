@@ -151,7 +151,7 @@ def test_real_warning_only_scan_remains_passing(tmp_path):
     root = ET.fromstring(run.stdout)
     assert root.attrib["failures"] == "0"
     assert root.find(".//failure") is None
-    assert "warning[FM007]" in "".join(root.itertext())
+    assert "warning[FM004] [agentskills]" in "".join(root.itertext())
 
 
 def test_xunit_dialect_is_not_silently_aliased(tmp_path):

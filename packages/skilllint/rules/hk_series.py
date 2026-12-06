@@ -29,6 +29,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -293,9 +294,46 @@ def iter_command_scripts(hook_entries: Iterable[object], base_dir: Path) -> Iter
 
         resolved_path = Path(resolved_command)
         if not resolved_path.is_absolute():
-            resolved_path = (base_dir / resolved_command).resolve()
+            resolved_path = base_dir / resolved_command
+            # Invalid Unicode/NUL and symlink loops cannot name a usable
+            # executable. Keep the lexical path so HK004 reports it;
+            # Path.exists() safely returns False for these failures.
+            with suppress(ValueError, RuntimeError):
+                resolved_path = resolved_path.resolve()
 
         yield command, resolved_path
+
+
+def _without_shell_comments(command: str) -> str:
+    """Remove unquoted comments that start a shell word, retaining literal #."""
+    result: list[str] = []
+    quote = ""
+    escaped = False
+    word_start = True
+    comment = False
+    for character in command:
+        if comment and character != "\n":
+            continue
+        comment = False
+        if escaped:
+            escaped = False
+            if character != "\n":
+                word_start = False
+        elif quote:
+            escaped = character == "\\" and quote == '"'
+            quote = "" if character == quote else quote
+        elif character == "\\":
+            escaped = True
+        elif character in "\"'":
+            quote = character
+            word_start = False
+        elif character == "#" and word_start:
+            comment = True
+            continue
+        else:
+            word_start = character in " \t\n;&|<>()"
+        result.append(character)
+    return "".join(result)
 
 
 def _literal_hook_executable(command: str, entry: Mapping[str, object]) -> str | None:
@@ -310,10 +348,15 @@ def _literal_hook_executable(command: str, entry: Mapping[str, object]) -> str |
     """
     if "args" in entry:
         return command
-    if entry.get("shell") == "powershell" or "`" in command or "$(" in command:
+    if entry.get("shell") == "powershell":
+        return None
+    command = _without_shell_comments(command)
+    if "`" in command or "$(" in command:
         return None
     try:
         lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
+        lexer.commenters = ""
+        lexer.whitespace = " \t\n"
         lexer.whitespace_split = True
         tokens = list(lexer)
     except ValueError:

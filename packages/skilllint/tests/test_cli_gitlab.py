@@ -136,8 +136,9 @@ def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyP
         plugin_validator.app,
         ["check", str(path), "--fix", "--output-format", "gitlab", "--record", str(tmp_path / "out.svg")],
     )
-    assert result.exit_code == 0
+    assert result.exit_code == 1  # The preserved Claude tool list still violates the shared string shape.
     assert collect.call_count == 1
+    assert any(finding["check_name"] == "FM005" for finding in json.loads(result.stdout))
     assert 'description: "Use when testing output: GitLab reports."' in path.read_text()
     assert "  - Read" in path.read_text()
     assert "FIXED" not in result.stdout
