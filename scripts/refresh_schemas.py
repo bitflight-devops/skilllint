@@ -1,8 +1,8 @@
-"""Refresh provider schemas with updated provenance and version bumps.
+"""Version provider schemas while preserving verification metadata.
 
 Reads each provider's current latest schema, bumps the version (v1→v2),
-updates provenance.last_verified to current timestamp, preserves all
-constraint_scope annotations, and writes the new versioned file.
+preserves provenance.last_verified and all constraint_scope annotations,
+and writes the new versioned file. Copying a schema does not review its source.
 
 Usage:
     python scripts/refresh_schemas.py --dry-run      # Show proposed changes
@@ -16,7 +16,6 @@ import argparse
 import copy
 import json
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -113,7 +112,7 @@ def validate_provenance(schema: dict[str, Any], provider: str) -> list[str]:
 
 
 def create_refreshed_schema(schema: dict[str, Any], new_version: int, provider: str) -> dict[str, Any]:
-    """Create a refreshed schema with updated version and provenance.
+    """Create a versioned schema while preserving source verification dates.
 
     Args:
         schema: Original schema dict.
@@ -137,9 +136,8 @@ def create_refreshed_schema(schema: dict[str, Any], new_version: int, provider: 
         else:
             new_schema["title"] = f"{provider.title()} Platform Schema v{new_version}"
 
-    # Update provenance
+    # Align provider identity without claiming a new source review.
     if "provenance" in new_schema:
-        new_schema["provenance"]["last_verified"] = datetime.now(UTC).strftime("%Y-%m-%d")
         new_schema["provenance"]["provider_id"] = provider
 
     return new_schema
@@ -247,7 +245,7 @@ def main() -> int:
         Exit code: 0 on success, 1 on validation error, 2 on write failure.
     """
     parser = argparse.ArgumentParser(
-        description="Refresh provider schemas with updated provenance and version bumps.",
+        description="Version provider schemas while preserving source verification dates.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Exit codes:
