@@ -102,6 +102,30 @@ def test_component_directory_declaration_does_not_reclassify_plugin_metadata(
     assert not any(issue["code"] == "FM002" for issue in findings), findings
 
 
+@pytest.mark.parametrize("registration", ["./commands/review", ["./commands/review"], "./commands", ["./commands"]])
+@pytest.mark.parametrize("target_kind", ["file", "folder", "plugin", "skills-filter"])
+def test_explicit_skill_registration_overrides_command_directory_convention(
+    tmp_path: Path, cli_runner: CliRunner, registration: str | list[str], target_kind: str
+) -> None:
+    manifest = tmp_path / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir()
+    manifest.write_text(json.dumps({"name": "demo", "skills": registration, "commands": {}}))
+    skill = tmp_path / "commands" / "review" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: Review Alias\npaths: 42\n---\nReview changes.\n")
+    target = skill if target_kind == "file" else skill.parent if target_kind == "folder" else tmp_path
+    args = ["check", "--platform", "claude-code", "--output-format", "json-lines", str(target)]
+    if target_kind == "skills-filter":
+        args.extend(["--filter-type", "skills"])
+
+    result = cli_runner.invoke(app, args)
+
+    findings = [json.loads(line) for line in result.stdout.splitlines()]
+    assert result.exit_code == 0, result.output
+    assert any(issue["code"] == "CC001" and issue["field"] == "paths" for issue in findings), findings
+    assert not any(issue["code"] == "CC004" for issue in findings), findings
+
+
 @pytest.mark.parametrize("ancestor", ["ordinary", "commands"])
 @pytest.mark.parametrize("kind", ["skill", "agent"])
 def test_unrelated_ancestor_does_not_override_skill_or_agent_ownership(

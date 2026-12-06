@@ -83,7 +83,9 @@ Hook matcher syntax uses JavaScript regular expressions; this Python linter does
 
 The follow-up command-file review uses baseline
 `33c4e74329706a08cef2ed5803443c33668a8417` and the same verified source bytes.
-Legacy command files now share optional Claude metadata, listing, fork,
+Explicit manifest skill registrations retain skill semantics even when their
+directories are beneath `commands/`; directory convention does not override
+that declared ownership. Legacy command files now share optional Claude metadata, listing, fork,
 permission, injection and embedded hook checks with skills. `name` and `paths`
 are ignored in commands and receive CC004 advisories; no portable name rule or
 fixer rewrites those values. Valid tool lists and multiline text survive
