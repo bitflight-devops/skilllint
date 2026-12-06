@@ -55,8 +55,9 @@ def concise_lines(file_results: FileResults, *, verbose: bool = False) -> list[s
                 if source is not None and source.start is not None:
                     location += f":{source.start.line}:{source.start.column}"
                 field = f"{_single_line(issue.field)}: " if issue.field else ""
+                scope = f" [{_single_line(issue.platform)}]" if issue.platform else ""
                 lines.append(
-                    f"{location}: {issue.severity}[{_single_line(issue.code)}] {field}{_single_line(issue.message)}"
+                    f"{location}: {issue.severity}[{_single_line(issue.code)}]{scope} {field}{_single_line(issue.message)}"
                 )
     return sorted(lines)
 
@@ -119,8 +120,9 @@ class ConsoleReporter:
         icon = severity_icons.get(issue.severity, "")
         color = severity_colors.get(issue.severity, "white")
         location = f":{issue.line}" if issue.line else ""
+        scope = escape(f" [{issue.platform}]") if issue.platform else ""
         lines = [
-            f"    {icon} [{color}][{escape(issue.code)}][/{color}] {escape(issue.field)}{location}: {escape(issue.message)}"
+            f"    {icon} [{color}][{escape(issue.code)}][/{color}]{scope} {escape(issue.field)}{location}: {escape(issue.message)}"
         ]
         if issue.suggestion:
             lines.append(f"      [dim]→[/dim] {escape(issue.suggestion)}")
@@ -238,8 +240,9 @@ class CIReporter:
         severity_prefixes = {"error": "✗ ERROR", "warning": "⚠ WARN", "info": "i INFO"}
         prefix = severity_prefixes.get(issue.severity, "")
         location = f":{issue.line}" if issue.line else ""
+        scope = f" [{issue.platform}]" if issue.platform else ""
 
-        print(f"    {prefix} [{issue.code}] {issue.field}{location}: {issue.message}")
+        print(f"    {prefix} [{issue.code}]{scope} {issue.field}{location}: {issue.message}")
 
         if issue.suggestion:
             print(f"      → {issue.suggestion}")

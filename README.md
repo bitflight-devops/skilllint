@@ -258,7 +258,7 @@ uv run pytest
 | [OpenAI Codex](https://platform.openai.com/docs/codex) | `codex` | ✓ |
 | OpenCode, Gemini, and others | — | via entry points |
 
-Restrict validation to one platform:
+Unfiltered skill scans report shared checks and applicable installed harness checks with their scope. Shared `agentskills` conformance is distinct from a harness loading failure; Claude Code accepts some metadata that portable packaging rejects. Restrict validation to one platform:
 
 ```bash
 skilllint check --platform claude-code plugins/my-plugin

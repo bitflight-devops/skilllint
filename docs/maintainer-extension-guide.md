@@ -74,6 +74,8 @@ A provenance claim must identify its rule, authority file/URL and heading (when 
 
 `scripts/refresh_claim_values.py` currently re-extracts two vendor-backed claims: HK002 event names and HK003 hook types. It updates their registry values and audit metadata when they change; it does not update rule code. `scripts/refresh_schemas.py` versions schema files and preserves constraint scopes. Neither script implements the generalized LLM pipeline described in the [provenance proposal](design-rule-provenance-registry.md).
 
+For the source-by-source classification and repeatable review process used to revise Claude skill checks, see the [2026-12-06 Claude skills review](runtime-contracts/claude-code-skills-2026-12-06.md). Its capture inventory distinguishes downloaded authority from runtime experiments.
+
 ## Verification checklist
 
 1. Trace required behavior and existing coverage before changing tests. Use

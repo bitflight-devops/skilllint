@@ -20,7 +20,7 @@ skilllint check --output-format full plugins/my-plugin
 skilllint check --output-format full skills/my-skill/SKILL.md
 ```
 
-Without `--platform`, skilllint selects compatible validators. Limit a scan to one platform when needed:
+Without `--platform`, skilllint reports shared checks and evaluates applicable installed harness adapters. A directly submitted `SKILL.md` is compared with every adapter that declares skill support, including before installation into a harness directory. Each finding identifies its validation scope. Limit a scan to one platform when needed:
 
 ```console
 skilllint check --platform claude-code plugins/my-plugin
@@ -28,7 +28,7 @@ skilllint check --platform cursor .cursor/rules
 skilllint check --platform codex AGENTS.md
 ```
 
-`agentskills` names the shared rule taxonomy, not a `check` adapter. To list its rules, use:
+`agentskills` labels shared conformance and quality checks, not a harness or a `check` adapter. Their authority distinguishes specification requirements from lint opinions. A Claude Code skill may load successfully while breaching a stricter shared portability requirement. An explicit Claude Code scan applies its optional-metadata, command-alias, and supported-field contract. To list shared rules, use:
 
 ```console
 skilllint rules --platform agentskills
@@ -41,7 +41,7 @@ skilllint check --fix plugins/my-plugin
 git diff
 ```
 
-Files are checked again after fixing. Do not combine `--fix` with `--platform`; fixing uses the default compatibility route. A second fix run should make no further changes. Some findings require manual edits; `skilllint rule CODE` explains an individual rule.
+Files are checked again after fixing. Do not combine `--fix` with `--platform`. Skill fixes preserve metadata accepted by Claude Code, including command aliases and YAML tool lists; remaining shared portability findings are reported for review. A refused-character folder repair is limited to known local `.claude/skills/` locations; accepted aliases and plugin-sanitized names are preserved. A second fix run should make no further changes. Some findings require manual edits; `skilllint rule CODE` explains an individual rule.
 
 To count tokens without running validation:
 
@@ -56,6 +56,8 @@ Check the exit status in scripts and CI:
 - `2`: invalid CLI usage or an output-file error, such as an unwritable `--record` destination.
 
 A successful scan covers only the selected files and validators. An empty report alone does not prove success: a validator can fail without supplying a finding. Invalid policy entries produce diagnostics on stderr and use defaults; they do not turn a normal scan into exit `2`.
+
+The bundled adapters are Claude Code, Codex, and Cursor. Third-party adapters can add harnesses. A shared finding on a Kimi or Hermes skill is not evidence that a Kimi or Hermes adapter ran. Runtime policy, shell availability, account state, and invocation results remain outside a file-only scan. See the [Claude documentation review](runtime-contracts/claude-code-skills-2026-12-06.md) for sourced checks and contextual limits.
 
 ## Output and selection
 

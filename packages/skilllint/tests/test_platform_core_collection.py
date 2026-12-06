@@ -31,7 +31,7 @@ def _adapters() -> dict[str, PlatformAdapter]:
 def test_platform_dispatch_collects_core_and_as_once(
     tmp_path: Path, mocker: MockerFixture, platform: str | None
 ) -> None:
-    """Adapter count affects output projection, not validation execution count."""
+    """Portable and Claude profiles each execute only when needed."""
     path = _skill(tmp_path)
     shared_as = mocker.spy(validator, "run_as_series")
     core_as = mocker.spy(rule_series, "run_as_series")
@@ -40,9 +40,10 @@ def test_platform_dispatch_collects_core_and_as_once(
     violations = validator.validate_file(path, _adapters(), platform)
 
     assert violations
-    assert shared_as.call_count + core_as.call_count == 1
-    collection.assert_called_once()
-    assert [item["code"] for item in violations].count("AS006") == 1
+    portable_runs = 0 if platform == "claude_code" else 1
+    assert shared_as.call_count + core_as.call_count == portable_runs
+    assert collection.call_count == (2 if platform is None else 1)
+    assert [item["code"] for item in violations].count("AS006") == portable_runs
 
 
 def test_standalone_platform_checks_do_not_execute_discarded_as(tmp_path: Path, mocker: MockerFixture) -> None:
@@ -74,17 +75,18 @@ def test_default_core_path_keeps_its_as_owner(tmp_path: Path, mocker: MockerFixt
     collection.assert_called_once()
 
 
-def test_unclaimed_skill_keeps_legacy_fallback(tmp_path: Path, mocker: MockerFixture) -> None:
-    """No matching adapter still means AS plus the existing FM/SK fallback."""
+def test_unclaimed_skill_keeps_portable_conformance(tmp_path: Path, mocker: MockerFixture) -> None:
+    """Portable checks remain available without installed harness adapters."""
     path = _skill(tmp_path)
-    shared_as = mocker.spy(validator, "run_as_series")
+    core_as = mocker.spy(rule_series, "run_as_series")
     collection = mocker.spy(validator, "_collect_validator_results")
 
     violations = validator.validate_file(path, {})
 
-    assert {"AS006", "FM010"} == {item["code"] for item in violations}
-    shared_as.assert_called_once()
-    collection.assert_not_called()
+    assert {"AS006", "FM010", "LK001"} <= {item["code"] for item in violations}
+    assert all(item["platform"] == "agentskills" for item in violations)
+    core_as.assert_called_once()
+    collection.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -96,18 +98,17 @@ def test_unclaimed_skill_keeps_legacy_fallback(tmp_path: Path, mocker: MockerFix
         "---\nname: Bad_Name\ndescription: short\nallowed-tools: mcp__Missing__read\n---\nBody\n",
     ],
 )
-def test_multi_adapter_output_preserves_order_multiplicity_and_metadata(tmp_path: Path, content: str) -> None:
-    """Shared AS appears once, while each adapter retains its routed core copy."""
+def test_multi_adapter_output_unions_scoped_findings_and_metadata(tmp_path: Path, content: str) -> None:
+    """Shared findings appear once; distinct runtime findings retain their scope."""
     path = _skill(tmp_path, content)
     adapters = _adapters()
     explicit = {name: validator.validate_file(path, adapters, name) for name in adapters}
-    shared_as = [item for item in explicit["claude_code"] if item["code"].startswith("AS")]
-    expected = shared_as + [
-        item for result in explicit.values() for item in result if not item["code"].startswith("AS")
-    ]
+    expected = {json.dumps(item, sort_keys=True) for result in explicit.values() for item in result}
+    combined = validator.validate_file(path, adapters)
 
-    assert validator.validate_file(path, adapters) == expected
-    assert any(item.get("source_location") is not None for item in expected)
+    assert {json.dumps(item, sort_keys=True) for item in combined} == expected
+    assert len(combined) == len(expected)
+    assert any(item.get("source_location") is not None for item in combined)
 
 
 def test_multi_adapter_policy_is_applied_once_without_changing_suppression(
@@ -129,24 +130,25 @@ def test_multi_adapter_policy_is_applied_once_without_changing_suppression(
     assert capsys.readouterr().err.count("AS005 is not a configurable threshold") == 1
     assert not {"AS006", "SK004"} & {item["code"] for item in violations}
     name_issues = [item for item in violations if item["code"] == "FM010"]
-    assert len(name_issues) == 3
+    assert len(name_issues) == 1
     token_issues = [item for item in violations if item["code"] == "SK006"]
-    assert len(token_issues) == 3
+    assert len(token_issues) == 1
     assert all(item["severity"] == "info" for item in token_issues)
     assert all(item.get("source_location") is not None for item in name_issues)
-    collection.assert_called_once()
+    assert collection.call_count == 2  # portable and Claude metadata profiles
 
 
 def test_platform_results_remain_independent_mutable_dictionaries(tmp_path: Path) -> None:
     """Reusing immutable findings must not alias per-adapter output dictionaries."""
     path = _skill(tmp_path)
-    names = [item for item in validator.validate_file(path, _adapters()) if item["code"] == "FM010"]
+    first = [item for item in validator.validate_file(path, _adapters()) if item["code"] == "FM010"]
+    second = [item for item in validator.validate_file(path, _adapters()) if item["code"] == "FM010"]
 
-    assert len(names) == 3
-    names[0]["message"] = "changed by caller"
-    names[0]["source_location"]["start"]["line"] = 999
-    assert names[1]["message"] != "changed by caller"
-    assert names[1]["source_location"]["start"]["line"] == 2
+    assert len(first) == len(second) == 1
+    first[0]["message"] = "changed by caller"
+    first[0]["source_location"]["start"]["line"] = 999
+    assert second[0]["message"] != "changed by caller"
+    assert second[0]["source_location"]["start"]["line"] == 2
 
 
 def test_standalone_platform_keeps_unknown_skill_folder_unclaimed(tmp_path: Path, mocker: MockerFixture) -> None:

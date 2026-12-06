@@ -39,6 +39,7 @@ from skilllint.frontmatter_yaml import (
 from skilllint.models import ValidationIssue, ValidationResult, YamlValue
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.ag_series import check_ag001, check_ag002, check_ag003
+from skilllint.rules.cc_skill_series import check_cc002, check_claude_skill, claude_skill_folder_repair
 from skilllint.rules.fm_series import _fm009_recovery_warnings, check_fm004, check_fm007, check_fm010
 from skilllint.source_location import SourceLocation, source_digest
 from skilllint.validators.hooks import HookValidator
@@ -423,7 +424,7 @@ def _with_frontmatter_locations(
         Result with source identities for frontmatter-owned findings.
     """
     issues = [*result.errors, *result.warnings, *result.info]
-    if not any(issue.code.startswith("FM") for issue in issues):
+    if not any(issue.code.startswith(("FM", "CC")) for issue in issues):
         return result
     fields, syntax_error = (
         frontmatter_source_locations(text, path, line_offset=line_offset) if line_offset is not None else ({}, None)
@@ -433,12 +434,12 @@ def _with_frontmatter_locations(
 
     def locate(issue: ValidationIssue) -> ValidationIssue:
         # Other validators may refer to paths outside this file (e.g. hooks).
-        if not issue.code.startswith("FM") or issue.source_location is not None:
+        if not issue.code.startswith(("FM", "CC")) or issue.source_location is not None:
             return issue
         # Pydantic flattens nested/union loc tuples with dots. A literal YAML
         # key that happens to match that display label is not its source.
         location = fields.get(issue.field) if "." not in issue.field else None
-        if issue.code == FM002 and issue.field == "(yaml)":
+        if issue.code in {FM002, "CC001"} and issue.field == "(yaml)":
             location = syntax_error
         if location is not None:
             location = location.model_copy(update={"content_digest": digest})
@@ -459,7 +460,7 @@ class FrontmatterValidator:
     and commands. Uses shared Pydantic models from frontmatter_core.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, platform: str | None = None) -> None:
         """Initialize frontmatter validator.
 
         ``_pending_fm009_info`` accumulates FM009 info issues produced by
@@ -469,6 +470,7 @@ class FrontmatterValidator:
         the unquoted-colon auto-fix.
         """
         self._pending_fm009_info: list[ValidationIssue] = []
+        self.platform = platform
 
     def validate(self, path: Path) -> ValidationResult:
         """Validate frontmatter in file.
@@ -503,6 +505,9 @@ class FrontmatterValidator:
                     docs_url=rule_reference(FM002),
                 ),
             )
+
+        if self.platform in {"claude-code", "claude_code"} and FileType.detect_file_type(path) == FileType.SKILL:
+            return self._validate_claude_skill(path, content, info)
 
         frontmatter_text, start_line, _end_line = self._extract_frontmatter(content)
         if frontmatter_text is None:
@@ -557,6 +562,79 @@ class FrontmatterValidator:
             content=content,
         )
 
+    def _validate_claude_skill(self, path: Path, content: str, repair_info: list[ValidationIssue]) -> ValidationResult:
+        """Check Claude skill metadata without importing packaging constraints.
+
+        Claude Code reads fields only from a first-line delimiter. Missing or
+        malformed YAML does not stop the skill body from loading; malformed
+        authored frontmatter receives a warning describing lost metadata.
+        """
+        lines = content.splitlines(keepends=True)
+        text = ""
+        body = content
+        data: dict[str, YamlValue] = {}
+        issues: list[ValidationIssue] = []
+        if lines and lines[0].rstrip("\r\n") == "---":
+            closing = next((index for index, line in enumerate(lines[1:], start=1) if line.strip() == "---"), None)
+            if closing is None:
+                issues.append(
+                    ValidationIssue(
+                        code="CC001",
+                        field="(yaml)",
+                        severity="warning",
+                        message="Unclosed skill frontmatter: Claude Code loads the content without the intended metadata",
+                        docs_url=rule_reference("CC001"),
+                    )
+                )
+            else:
+                text = "".join(lines[1:closing])
+                body = "".join(lines[closing + 1 :])
+                try:
+                    parsed = _safe_load_yaml(text)
+                except YAMLError as exc:
+                    # Preserve the existing safe syntax repair trigger without
+                    # treating recovered fields as metadata Claude actually read.
+                    colon_fields = safe_load_yaml_with_colon_fix(text)[2]
+                    issues.extend(
+                        issue.model_copy(update={"platform": "agentskills"})
+                        for issue in _fm009_recovery_warnings(colon_fields)
+                    )
+                    issues.append(
+                        ValidationIssue(
+                            code="CC001",
+                            field="(yaml)",
+                            severity="warning",
+                            message=f"Invalid skill YAML: Claude Code loads the skill with no fields set ({exc})",
+                            docs_url=rule_reference("CC001"),
+                        )
+                    )
+                else:
+                    if isinstance(parsed, dict):
+                        data = parsed
+                    elif parsed is not None:
+                        issues.append(
+                            ValidationIssue(
+                                code="CC001",
+                                field="(yaml)",
+                                severity="warning",
+                                message="Claude Code skill frontmatter must be a map for its fields to apply",
+                                docs_url=rule_reference("CC001"),
+                            )
+                        )
+        issues.extend(check_claude_skill(data, path, body))
+        errors = [issue for issue in issues if issue.severity == "error"]
+        warnings = [issue for issue in issues if issue.severity == "warning"]
+        info = [issue.model_copy(update={"platform": "agentskills"}) for issue in repair_info]
+        info.extend(issue for issue in issues if issue.severity == "info")
+        hooks = data.get("hooks")
+        if isinstance(hooks, dict):
+            hook_result = HookValidator().validate_embedded_hooks(hooks, path.parent, skill=True)
+            errors.extend(hook_result.errors)
+            warnings.extend(hook_result.warnings)
+            info.extend(hook_result.info)
+        result = _build_validation_result(errors=errors, warnings=warnings, info=info)
+        return _with_frontmatter_locations(result, path, text, line_offset=1 if text else None, content=content)
+
     def _validate_pydantic_model(
         self,
         model_class: type[SkillFrontmatter | CommandFrontmatter | AgentFrontmatter],
@@ -589,6 +667,10 @@ class FrontmatterValidator:
         except ValidationError as e:
             for err in e.errors():
                 issue = _pydantic_error_to_validation_issue(err)
+                if file_type == FileType.AGENT:
+                    # This model describes Claude's agent frontmatter, not the
+                    # cross-harness AgentSkills SKILL.md specification.
+                    issue = issue.model_copy(update={"platform": "claude-code"})
                 if issue.severity == "warning":
                     warnings.append(issue)
                 else:
@@ -624,6 +706,9 @@ class FrontmatterValidator:
         Returns:
             List of human-readable descriptions of fixes applied
         """
+        if self.platform in {"claude-code", "claude_code"} and FileType.detect_file_type(path) == FileType.SKILL:
+            return self._fix_claude_yaml(path)
+
         try:
             content = path.read_text(encoding="utf-8")
         except OSError:
@@ -647,6 +732,27 @@ class FrontmatterValidator:
             return []
 
         return fixes
+
+    def _fix_claude_yaml(self, path: Path) -> list[str]:
+        """Repair only broken YAML colons, preserving accepted runtime metadata."""
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return []
+        if not content.splitlines() or content.splitlines()[0] != "---":
+            return []
+        original, _start, _end = extract_frontmatter(content)
+        if original is None:
+            return []
+        _data, error, fields, repaired = safe_load_yaml_with_colon_fix(original)
+        if error is not None or not fields:
+            return []
+        try:
+            path.write_text(content.replace(original, repaired, 1), encoding="utf-8")
+        except OSError:
+            return []
+        self._queue_fm009_info(fields)
+        return [f"Quoted {field} value containing unquoted colon" for field in fields]
 
     def _extract_frontmatter(self, content: str) -> tuple[str | None, int, int]:
         """Extract YAML frontmatter from content.
@@ -827,6 +933,10 @@ class NameFormatValidator:
 
     moved_to: Path | None = None
 
+    def __init__(self, platform: str | None = None) -> None:
+        """Select portable name repair, or preserve Claude Code runtime aliases."""
+        self.platform = platform
+
     def validate(self, path: Path) -> ValidationResult:
         """Validate name format in frontmatter.
 
@@ -836,6 +946,15 @@ class NameFormatValidator:
         Returns:
             ValidationResult with errors for invalid name format
         """
+        if self.platform in {"claude-code", "claude_code"} and FileType.detect_file_type(path) == FileType.SKILL:
+            issues = check_cc002({}, path)
+            return ValidationResult(
+                passed=not any(issue.severity == "error" for issue in issues),
+                errors=[issue for issue in issues if issue.severity == "error"],
+                warnings=[issue for issue in issues if issue.severity == "warning"],
+                info=[],
+            )
+
         errors: list[ValidationIssue] = []
         warnings: list[ValidationIssue] = []
         info: list[ValidationIssue] = []
@@ -905,8 +1024,37 @@ class NameFormatValidator:
             List of fix descriptions, or empty if nothing was fixed
         """
         self.moved_to = None
+        if self.platform in {"claude-code", "claude_code"} and FileType.detect_file_type(path) == FileType.SKILL:
+            return self._fix_claude_folder(path)
         fixes = self._try_fix_name_format(path)
         return fixes if fixes is not None else []
+
+    def _fix_claude_folder(self, path: Path) -> list[str]:
+        """Repair a refused local folder without applying portable name style."""
+        fixed_name = claude_skill_folder_repair(path)
+        if fixed_name is None or self._registered_in_plugin_json(path.parent):
+            return []
+        target = path.parent.with_name(fixed_name)
+        if target.exists() or target.is_symlink():
+            return []
+        # Only a name identical to the refused folder can need the same repair.
+        # A valid independent alias is already accepted and must remain intact.
+        parsed = None if path.parent.is_symlink() else self._read_name_and_frontmatter(path)
+        if not self._rename_directory(path.parent, fixed_name):
+            return []
+        self.moved_to = target / path.name
+        fixes = [f"Renamed directory to '{fixed_name}'"]
+        if parsed is not None and parsed[2] == path.parent.name:
+            content, _data, name = parsed
+            text, _start, _end = extract_frontmatter(content)
+            rewritten = _dump_frontmatter_fixes(text, {"name": fixed_name}) if text is not None else None
+            if text is not None and rewritten is not None:
+                try:
+                    self.moved_to.write_text(content.replace(text, rewritten, 1), encoding="utf-8")
+                except OSError:
+                    return fixes
+                fixes.append(f"Removed refused characters from name '{name}'")
+        return fixes
 
     def relocated_path(self) -> Path | None:
         """Return where the latest :meth:`fix` left the file, or None when it did not move.

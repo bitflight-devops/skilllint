@@ -133,6 +133,7 @@
         "PostToolUseFailure",
         "PreCompact",
         "PreModelSwitch",
+        "PreSkillShellCommand",
         "PreToolUse",
         "SessionEnd",
         "SessionStart",
@@ -150,8 +151,8 @@
         "WorktreeRemove"
       ],
       "x-audited": {
-        "date": "2026-09-04",
-        "source": ".claude/vendor/sources/hooks-2026-09-04-0558.md"
+        "date": "2026-12-06",
+        "source": "https://code.claude.com/docs/en/hooks.md#hook-events"
       }
     },
     "HK003.valid_hook_types": {
@@ -245,6 +246,230 @@
       "x-audited": {
         "date": "2026-09-27",
         "source": ".claude/vendor/sources/codex--plugins--build-2026-09-27-1158.md"
+      }
+    },
+    "PD004.recommended_skill_lines": {
+      "rule_code": "PD004",
+      "claim_name": "recommended_skill_lines",
+      "description": "Recommend keeping SKILL.md under 500 lines",
+      "claim_type": "scalar",
+      "authority": {
+        "vendor_file": null,
+        "anchor_selector": "#add-supporting-files",
+        "authority_url": "https://code.claude.com/docs/en/skills.md#add-supporting-files"
+      },
+      "extraction": {
+        "prompt_template": "Record the explicit documented constraint: Recommend keeping SKILL.md under 500 lines. {{section}}",
+        "output_schema": {
+          "type": "integer"
+        },
+        "post_processing": null
+      },
+      "assertion_location": {
+        "file": "packages/skilllint/rules/pd_series.py",
+        "symbol": "SKILL_LINE_RECOMMENDATION",
+        "source_type": "python_constant"
+      },
+      "expected_value": 500,
+      "x-audited": {
+        "date": "2026-12-06",
+        "source": "https://code.claude.com/docs/en/skills.md#add-supporting-files"
+      }
+    },
+    "PD005.reference_toc_lines": {
+      "rule_code": "PD005",
+      "claim_name": "reference_toc_lines",
+      "description": "Recommend contents for reference files longer than 100 lines",
+      "claim_type": "scalar",
+      "authority": {
+        "vendor_file": null,
+        "anchor_selector": "#structure-longer-reference-files-with-a-table-of-contents",
+        "authority_url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-a-table-of-contents"
+      },
+      "extraction": {
+        "prompt_template": "Record the explicit documented constraint: Recommend contents for reference files longer than 100 lines. {{section}}",
+        "output_schema": {
+          "type": "integer"
+        },
+        "post_processing": null
+      },
+      "assertion_location": {
+        "file": "packages/skilllint/rules/pd_series.py",
+        "symbol": "REFERENCE_TOC_LINE_THRESHOLD",
+        "source_type": "python_constant"
+      },
+      "expected_value": 100,
+      "x-audited": {
+        "date": "2026-12-06",
+        "source": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-a-table-of-contents"
+      }
+    },
+    "CC005.default_listing_characters": {
+      "rule_code": "CC005",
+      "claim_name": "default_listing_characters",
+      "description": "Default combined description/when_to_use listing characters; setting can override",
+      "claim_type": "scalar",
+      "authority": {
+        "vendor_file": null,
+        "anchor_selector": "#skill-descriptions-are-cut-short",
+        "authority_url": "https://code.claude.com/docs/en/skills.md#skill-descriptions-are-cut-short"
+      },
+      "extraction": {
+        "prompt_template": "Extract the documented value for Default combined description/when_to_use listing characters; setting can override. {{section}}",
+        "output_schema": {
+          "type": "integer"
+        },
+        "post_processing": null
+      },
+      "assertion_location": {
+        "file": "packages/skilllint/rules/cc_skill_series.py",
+        "symbol": "DEFAULT_LISTING_DESCRIPTION_CHARS",
+        "source_type": "python_constant"
+      },
+      "expected_value": 1536,
+      "x-audited": {
+        "date": "2026-12-06",
+        "source": "https://code.claude.com/docs/en/skills.md#skill-descriptions-are-cut-short"
+      }
+    },
+    "CC006.path_expansion_count": {
+      "rule_code": "CC006",
+      "claim_name": "path_expansion_count",
+      "description": "Maximum expanded patterns across the paths list",
+      "claim_type": "scalar",
+      "authority": {
+        "vendor_file": null,
+        "anchor_selector": "#path-specific-rules",
+        "authority_url": "https://code.claude.com/docs/en/memory.md#path-specific-rules"
+      },
+      "extraction": {
+        "prompt_template": "Extract the documented value for Maximum expanded patterns across the paths list. {{section}}",
+        "output_schema": {
+          "type": "integer"
+        },
+        "post_processing": null
+      },
+      "assertion_location": {
+        "file": "packages/skilllint/rules/cc_skill_series.py",
+        "symbol": "PATH_EXPANSION_COUNT",
+        "source_type": "python_constant"
+      },
+      "expected_value": 1000,
+      "x-audited": {
+        "date": "2026-12-06",
+        "source": "https://code.claude.com/docs/en/memory.md#path-specific-rules"
+      }
+    },
+    "CC006.path_expansion_bytes": {
+      "rule_code": "CC006",
+      "claim_name": "path_expansion_bytes",
+      "description": "Maximum expanded UTF-8 pattern bytes across the paths list",
+      "claim_type": "scalar",
+      "authority": {
+        "vendor_file": null,
+        "anchor_selector": "#path-specific-rules",
+        "authority_url": "https://code.claude.com/docs/en/memory.md#path-specific-rules"
+      },
+      "extraction": {
+        "prompt_template": "Extract the documented value for Maximum expanded UTF-8 pattern bytes across the paths list. {{section}}",
+        "output_schema": {
+          "type": "integer"
+        },
+        "post_processing": null
+      },
+      "assertion_location": {
+        "file": "packages/skilllint/rules/cc_skill_series.py",
+        "symbol": "PATH_EXPANSION_BYTES",
+        "source_type": "python_constant"
+      },
+      "expected_value": 4194304,
+      "x-audited": {
+        "date": "2026-12-06",
+        "source": "https://code.claude.com/docs/en/memory.md#path-specific-rules"
+      }
+    },
+    "CC002.runtime_name_length": {
+      "rule_code": "CC002",
+      "claim_name": "runtime_name_length",
+      "description": "Documented runtime command-name refusal boundary; frontmatter names can fall back",
+      "claim_type": "scalar",
+      "authority": {
+        "vendor_file": null,
+        "anchor_selector": "#skill-or-command-name-refused",
+        "authority_url": "https://code.claude.com/docs/en/errors.md#skill-or-command-name-refused"
+      },
+      "extraction": {
+        "prompt_template": "Extract documented value: Documented runtime command-name refusal boundary; frontmatter names can fall back. {{section}}",
+        "output_schema": {
+          "type": "integer"
+        },
+        "post_processing": null
+      },
+      "assertion_location": {
+        "file": "packages/skilllint/rules/cc_skill_series.py",
+        "symbol": "MAX_RUNTIME_SKILL_NAME_CHARS",
+        "source_type": "python_constant"
+      },
+      "expected_value": 256,
+      "x-audited": {
+        "date": "2026-12-06",
+        "source": "https://code.claude.com/docs/en/errors.md#skill-or-command-name-refused"
+      }
+    },
+    "HK006.source_skill_hook_limit": {
+      "rule_code": "HK006",
+      "claim_name": "source_skill_hook_limit",
+      "description": "Per-source skill hooks registered per session",
+      "claim_type": "scalar",
+      "authority": {
+        "vendor_file": null,
+        "anchor_selector": "#limits-on-skill-hooks",
+        "authority_url": "https://code.claude.com/docs/en/hooks.md#limits-on-skill-hooks"
+      },
+      "extraction": {
+        "prompt_template": "Extract documented value: Per-source skill hooks registered per session. {{section}}",
+        "output_schema": {
+          "type": "integer"
+        },
+        "post_processing": null
+      },
+      "assertion_location": {
+        "file": "packages/skilllint/rules/hk_series.py",
+        "symbol": "MAX_SKILL_HOOKS_PER_SOURCE",
+        "source_type": "python_constant"
+      },
+      "expected_value": 1024,
+      "x-audited": {
+        "date": "2026-12-06",
+        "source": "https://code.claude.com/docs/en/hooks.md#limits-on-skill-hooks"
+      }
+    },
+    "HK006.source_skill_matcher_characters": {
+      "rule_code": "HK006",
+      "claim_name": "source_skill_matcher_characters",
+      "description": "Per-source matcher character budget, counting each handler",
+      "claim_type": "scalar",
+      "authority": {
+        "vendor_file": null,
+        "anchor_selector": "#limits-on-skill-hooks",
+        "authority_url": "https://code.claude.com/docs/en/hooks.md#limits-on-skill-hooks"
+      },
+      "extraction": {
+        "prompt_template": "Extract documented value: Per-source matcher character budget, counting each handler. {{section}}",
+        "output_schema": {
+          "type": "integer"
+        },
+        "post_processing": null
+      },
+      "assertion_location": {
+        "file": "packages/skilllint/rules/hk_series.py",
+        "symbol": "MAX_SKILL_HOOK_MATCHER_CHARACTERS_PER_SOURCE",
+        "source_type": "python_constant"
+      },
+      "expected_value": 16384,
+      "x-audited": {
+        "date": "2026-12-06",
+        "source": "https://code.claude.com/docs/en/hooks.md#limits-on-skill-hooks"
       }
     }
   }

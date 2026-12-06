@@ -30,8 +30,14 @@ class ValidationIssue(BaseModel):
     line: int | None = None
     suggestion: str | None = None
     docs_url: str | None = None
-    # Keep the established --json response and schema unchanged. New reporters
-    # consume this metadata explicitly rather than changing legacy issue dumps.
+    # Validation scope, not the authority or provenance of the rule. Routers
+    # supply canonical CLI platform names; shared checks use "agentskills".
+    platform: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Adapter provenance survives the compatibility dict boundary without
+    # changing legacy issue envelopes or importing the rule registry here.
+    authority: SkipJsonSchema[dict[str, str] | None] = Field(default=None, exclude=True)
+    # Source locations remain excluded from legacy issue dumps. Reporters
+    # consume this metadata explicitly rather than changing their source schema.
     source_location: SkipJsonSchema[SourceLocation | None] = Field(default=None, exclude=True)
 
     def format(self) -> str:
@@ -44,7 +50,8 @@ class ValidationIssue(BaseModel):
         location = f":{self.line}" if self.line else ""
         suggestion_line = f"\n    → {self.suggestion}" if self.suggestion else ""
         docs = f"\n    → {self.docs_url}" if self.docs_url else ""
-        return f"  {severity_icon} [{self.code}] {self.field}{location}: {self.message}{suggestion_line}{docs}"
+        scope = f" [{self.platform}]" if self.platform else ""
+        return f"  {severity_icon} [{self.code}]{scope} {self.field}{location}: {self.message}{suggestion_line}{docs}"
 
 
 class ValidationResult(BaseModel):

@@ -9,13 +9,16 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from skilllint.boundary.hooks_json_ingest import HooksJsonDefect, ingest_embedded_hooks
 from skilllint.models import ValidationIssue, ValidationResult
+from skilllint.rule_registry import rule_reference
 from skilllint.rules.hk_series import (
     _git_file_has_execute_bit,
     check_hk002,
     check_hk003,
     check_hk004,
     check_hk005,
+    check_hk006,
     find_hook_plugin_dir,
     is_file_path_reference,
     iter_command_scripts,
@@ -39,16 +42,42 @@ class HookValidator:
             path: Path to hooks.json.
 
         Returns:
-            Result containing HK001-HK005 findings.
+            Result containing HK001-HK006 findings.
         """
         hooks_obj, errors = load_hooks_object(path)
         if hooks_obj is None:
             return ValidationResult(passed=False, errors=errors, warnings=[], info=[])
 
+        return self._validate_hooks_mapping(hooks_obj, path.parent, skill=False)
+
+    def validate_embedded_hooks(self, hooks: object, base_dir: Path, *, skill: bool = True) -> ValidationResult:
+        """Validate frontmatter hooks with the same rules as standalone hooks.
+
+        ``skill`` controls documented options such as ``once`` that are
+        honored only for skills, not for agents or settings-based hooks.
+        """
+        hooks_obj = ingest_embedded_hooks(hooks)
+        if isinstance(hooks_obj, HooksJsonDefect):
+            issue = ValidationIssue(
+                field=hooks_obj.field,
+                severity="error",
+                code="HK003",
+                message=hooks_obj.message,
+                docs_url=rule_reference("HK003"),
+                platform="claude-code",
+            )
+            return ValidationResult(passed=False, errors=[issue], warnings=[], info=[])
+        return self._validate_hooks_mapping(hooks_obj, base_dir, skill=skill)
+
+    def _validate_hooks_mapping(
+        self, hooks_obj: Mapping[str, YamlValue], base_dir: Path, *, skill: bool
+    ) -> ValidationResult:
+        errors: list[ValidationIssue] = []
         warnings: list[ValidationIssue] = []
         errors.extend(check_hk002(hooks_obj))
         errors.extend(check_hk003(hooks_obj))
-        self.validate_hook_script_references_in_hooks_dict(hooks_obj, path.parent, errors, warnings)
+        warnings.extend(check_hk006(hooks_obj, skill=skill))
+        self.validate_hook_script_references_in_hooks_dict(hooks_obj, base_dir, errors, warnings)
         return ValidationResult(passed=not errors, errors=errors, warnings=warnings, info=[])
 
     def can_fix(self) -> bool:

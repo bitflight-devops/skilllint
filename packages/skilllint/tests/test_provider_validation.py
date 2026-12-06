@@ -50,16 +50,17 @@ class TestProviderValidationRouting:
         errors = [v for v in violations if v.get("severity") == "error"]
         assert errors == [], f"Expected no errors for valid skill, got: {errors}"
 
-    def test_claude_code_adapter_detects_invalid_skill(self) -> None:
-        """Claude Code adapter detects FM010 violation for invalid name format."""
+    def test_claude_code_accepts_alias_rejected_by_portable_spec(self) -> None:
+        """A supported Claude command alias need not follow portable name syntax."""
         adapters = {a.id(): a for a in load_adapters()}
         skill_file = CLAUDE_CODE_FIXTURES / "invalid-skill" / "SKILL.md"
 
         violations = validate_file(skill_file, adapters, platform_override="claude_code")
-
-        # Invalid name (My_Skill!) should trigger FM010
-        fm010 = [v for v in violations if v.get("code") == "FM010"]
-        assert len(fm010) == 1, f"Expected exactly one FM010 violation, got: {violations}"
+        assert not [v for v in violations if v.get("severity") == "error"], violations
+        assert "FM010" not in {v["code"] for v in violations}
+        portable = [v for v in validate_file(skill_file, adapters) if v["code"] == "FM010"]
+        assert len(portable) == 1
+        assert portable[0]["platform"] == "agentskills"
 
     def test_cursor_adapter_validates_cursor_fixtures(self) -> None:
         """Cursor adapter validates fixtures in cursor/ directory."""
@@ -136,11 +137,12 @@ class TestAuthorityProvenance:
         adapters = {a.id(): a for a in load_adapters()}
         skill_file = CLAUDE_CODE_FIXTURES / "invalid-skill" / "SKILL.md"
 
-        violations = validate_file(skill_file, adapters, platform_override="claude_code")
+        violations = validate_file(skill_file, adapters, platform_override=None)
 
         fm010 = [v for v in violations if v.get("code") == "FM010"]
         assert len(fm010) == 1, f"Expected exactly one FM010 violation, got: {violations}"
 
+        assert fm010[0]["platform"] == "agentskills"
         _assert_authority(fm010[0])
 
     def test_fm001_violation_is_emitted_once(self, tmp_path: pathlib.Path) -> None:
@@ -160,11 +162,14 @@ Body content.
 """
         )
 
-        violations = validate_file(skill_file, adapters, platform_override="claude_code")
+        violations = validate_file(skill_file, adapters, platform_override=None)
 
         fm001 = [v for v in violations if v.get("code") == "FM001"]
         assert len(fm001) == 1, f"Expected exactly one FM001 violation, got: {violations}"
 
+        assert fm001[0]["platform"] == "agentskills"
+        claude = validate_file(skill_file, adapters, platform_override="claude_code")
+        assert "FM001" not in {v["code"] for v in claude}
         assert "AS003" not in {v.get("code") for v in violations}
 
     def test_all_as_rules_have_authority_metadata(self) -> None:
@@ -426,7 +431,7 @@ class TestCLIProviderIntegration:
         appears in JSON output. The actual JSON reporter implementation may
         vary; this test checks that validate_file() includes authority.
         """
-        # Create skill with FM010 violation
+        # Create a portable AgentSkills name violation.
         skill_dir = tmp_path / "bad-skill"
         skill_dir.mkdir()
         skill_file = skill_dir / "SKILL.md"
@@ -441,12 +446,13 @@ Body content.
         )
 
         adapters = {a.id(): a for a in load_adapters()}
-        violations = validate_file(skill_file, adapters, platform_override="claude_code")
+        violations = validate_file(skill_file, adapters, platform_override=None)
 
         # Find FM010 violation
         fm010 = [v for v in violations if v.get("code") == "FM010"]
         assert len(fm010) == 1, f"Expected exactly one FM010 violation, got: {violations}"
 
+        assert fm010[0]["platform"] == "agentskills"
         _assert_authority(fm010[0])
 
     def test_cli_json_output_includes_ag001_authority(self, tmp_path: pathlib.Path) -> None:
@@ -488,9 +494,9 @@ Body content.
 class TestCrossPlatformSkillChecks:
     """A SKILL.md is checked even when no adapter runs the frontmatter pipeline.
 
-    Only ClaudeCodeAdapter routes SKILL.md through FrontmatterValidator. Cursor
-    validates ``.mdc`` and Codex validates ``AGENTS.md``/``.rules``, so the
-    canonical rule owners have to run on the shared path for those.
+    Portable conformance runs once for unfiltered scans and for the Cursor
+    and Codex routes. An explicit Claude scan instead uses Claude's runtime
+    metadata contract, including optional fields and YAML fallback.
     """
 
     @staticmethod
@@ -532,17 +538,33 @@ class TestCrossPlatformSkillChecks:
         assert codes & {"SK006", "SK007"}, f"Token band unreported for platform {platform!r}: {sorted(codes)}"
 
     @pytest.mark.parametrize("platform", [None, "cursor", "codex", "claude_code"])
-    def test_invalid_yaml_reports_fm002_exactly_once(self, tmp_path: pathlib.Path, platform: str | None) -> None:
-        """FM002 survives for adapters that do not report it themselves."""
+    def test_invalid_yaml_has_one_diagnostic_per_documented_effect(
+        self, tmp_path: pathlib.Path, platform: str | None
+    ) -> None:
+        """Shared syntax failure and Claude empty-metadata fallback retain scope."""
         adapters = {a.id(): a for a in load_adapters()}
         skill_dir = tmp_path / "broken"
         skill_dir.mkdir()
         skill_file = skill_dir / "SKILL.md"
         skill_file.write_text("---\ndescription: [unclosed bracket\n---\n\nBody.\n")
 
-        codes = [v["code"] for v in validate_file(skill_file, adapters, platform_override=platform)]
-
-        assert codes.count("FM002") == 1, f"Expected one FM002 for platform {platform!r}, got: {codes}"
+        violations = validate_file(skill_file, adapters, platform_override=platform)
+        codes = [v["code"] for v in violations]
+        if platform == "claude_code":
+            # Claude loads the body with empty metadata; portable conformance
+            # treats this as a syntax failure. These are different effects.
+            assert codes.count("CC001") == 1, violations
+            assert "FM002" not in codes
+            issue = next(v for v in violations if v["code"] == "CC001")
+            assert issue["severity"] == "warning"
+            assert issue["platform"] == "claude-code"
+            assert "no fields set" in issue["message"]
+        else:
+            assert codes.count("FM002") == 1, f"Expected one shared FM002 for {platform!r}, got: {violations}"
+            issue = next(v for v in violations if v["code"] == "FM002")
+            assert issue["platform"] == "agentskills"
+            if platform is None:
+                assert codes.count("CC001") == 1, violations
 
     def test_opinion_rules_carry_no_vendor_authority(self, tmp_path: pathlib.Path) -> None:
         """SK004-SK007 findings must not claim an upstream origin.
@@ -557,7 +579,7 @@ class TestCrossPlatformSkillChecks:
         skill_file = skill_dir / "SKILL.md"
         skill_file.write_text("---\nname: short-desc\ndescription: Too short\n---\n\nBody.\n")
 
-        violations = validate_file(skill_file, adapters, platform_override="claude_code")
+        violations = validate_file(skill_file, adapters, platform_override=None)
         opinions = [v for v in violations if v["code"] in {"SK004", "SK005", "SK006", "SK007"}]
 
         assert opinions, f"Expected an SK004/SK005 finding, got: {violations}"

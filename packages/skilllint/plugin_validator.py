@@ -13,6 +13,7 @@ Token-based complexity measurement replaces line counting for accurate AI cost e
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sys
@@ -105,7 +106,7 @@ from skilllint.responses import (
 )
 from skilllint.rule_registry import RULE_REGISTRY, rule_authority, rule_reference
 from skilllint.rules.as_series import run_as_series
-from skilllint.rules.fm_series import check_fm001, check_fm010
+from skilllint.rules.fm_series import check_fm001, check_fm010  # noqa: F401 - compatibility re-exports
 from skilllint.rules.hk_series import _git_file_has_execute_bit  # noqa: F401 - compatibility re-export
 from skilllint.scan_runtime import (
     CheckRun,
@@ -117,6 +118,7 @@ from skilllint.scan_runtime import (
     run_validation_loop,
 )
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD
+from skilllint.validators.claude_skill_body import ClaudeSkillBodyValidator
 from skilllint.validators.content import ComplexityValidator, DescriptionValidator, MarkdownTokenCounter
 from skilllint.validators.frontmatter import (  # noqa: F401 - compatibility re-exports
     NAME_PATTERN,
@@ -484,15 +486,17 @@ def get_staged_files() -> list[Path]:
 # ============================================================================
 
 
-def _get_validators_for_path(path: Path) -> list[Validator]:
+def _get_validators_for_path(path: Path, *, platform: str | None = None) -> list[Validator]:
     """Return validators to run for the given path based on file type.
 
     Args:
         path: Path to validate.
+        platform: Optional harness profile for core metadata validation.
 
     Returns:
         List of validator instances (empty for unknown file types).
     """
+    platform = platform.replace("_", "-") if platform is not None else None
     file_type = FileType.detect_file_type(path)
     validators: list[Validator] = [SymlinkTargetValidator()]
 
@@ -501,24 +505,26 @@ def _get_validators_for_path(path: Path) -> list[Validator]:
         if fm_req == _FrontmatterRequirement.EXEMPT:
             return [SymlinkTargetValidator()]
         if fm_req == _FrontmatterRequirement.REQUIRED or _file_has_frontmatter(path):
-            validators.append(FrontmatterValidator())
+            validators.append(FrontmatterValidator(platform=platform))
         if fm_req == _FrontmatterRequirement.REQUIRED or _file_has_frontmatter(path):
-            validators.append(DescriptionValidator(file_type=file_type))
+            validators.append(DescriptionValidator(file_type=file_type, platform=platform))
         validators.append(NamespaceReferenceValidator())
         # AS-series rules enforce the AgentSkills specification, which governs
         # SKILL.md and nothing else. Agent files are a harness extension the
         # spec does not define, so running AS rules on them is a category error
         # regardless of what an individual rule happens to check.
-        if file_type == FileType.SKILL:
+        if file_type == FileType.SKILL and platform != "claude-code":
             validators.append(AsSeriesValidator())
         if file_type == FileType.SKILL:
             validators.extend([ComplexityValidator(), InternalLinkValidator(), ProgressiveDisclosureValidator()])
+            if platform == "claude-code":
+                validators.append(ClaudeSkillBodyValidator())
     elif file_type == FileType.PLUGIN:
         validators.extend((
             PluginStructureValidator(),
             PluginRegistrationValidator(),
             PluginAgentFrontmatterValidator(),
-            PluginLinkEscapeValidator(),
+            PluginLinkEscapeValidator(platform=platform),
         ))
     elif file_type == FileType.HOOK_CONFIG:
         validators.append(HookValidator())
@@ -536,7 +542,7 @@ def _get_validators_for_path(path: Path) -> list[Validator]:
     return validators
 
 
-def _get_fixers_for_path(validators: list[Validator], path: Path) -> list[Validator]:
+def _get_fixers_for_path(validators: list[Validator], path: Path, *, platform: str | None = None) -> list[Validator]:
     """Return validators to invoke for ``--fix`` on the given path.
 
     A validator that reports a rule and a validator that repairs it need not be
@@ -561,7 +567,7 @@ def _get_fixers_for_path(validators: list[Validator], path: Path) -> list[Valida
         return validators
     if _frontmatter_requirement(path) == _FrontmatterRequirement.EXEMPT:
         return validators
-    return [*validators, NameFormatValidator()]
+    return [*validators, NameFormatValidator(platform=platform)]
 
 
 def _plugin_error_deduplication_key(issue: ValidationIssue) -> str | tuple[str, str]:
@@ -645,6 +651,8 @@ def _collect_validator_results(
                     source_location=issue.source_location,
                     docs_url=issue.docs_url,
                     suggestion=issue.suggestion,
+                    platform=issue.platform,
+                    authority=issue.authority,
                 )
 
             issues = [remap(i) for i in [*result.errors, *result.warnings, *result.info]]
@@ -675,6 +683,8 @@ def _normalize_skill_folder(path: Path) -> Path:
     Returns:
         The direct skill file for a skill folder, otherwise the original path.
     """
+    if (path / ".claude-plugin" / "plugin.json").is_file():
+        return path
     skill_file = path / "SKILL.md"
     return skill_file if path.is_dir() and skill_file.is_file() else path
 
@@ -688,6 +698,7 @@ def validate_single_path(
     per_run_cache: dict[str, tuple[IgnoreConfig, Path | None]] | None = None,
     per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
     fixes_out: list[AppliedFix] | None = None,
+    platform: str | None = None,
 ) -> FileResults:
     """Validate a single path and return results grouped by file.
 
@@ -707,6 +718,7 @@ def validate_single_path(
             AppliedFix per fix description a fixer returned. Only appended
             to when ``fix`` is True and a fixer's declared trigger codes
             (FIXER_TRIGGER_CODES) intersect this path's findings.
+        platform: Optional harness metadata profile; omitted means portable checks.
 
     Returns:
         Mapping of file path to list of (validator_class_name, result) tuples.
@@ -721,7 +733,7 @@ def validate_single_path(
 
     path = _normalize_skill_folder(path)
 
-    validators = _get_validators_for_path(path)
+    validators = _get_validators_for_path(path, platform=platform)
     if not validators:
         # _get_validators_for_path returns [] for unknown file types.
         # In CLI context this is a user error — report it and exit.
@@ -741,6 +753,7 @@ def validate_single_path(
         per_run_cache=per_run_cache,
         per_run_policy_cache=per_run_policy_cache,
         fixes_out=fixes_out,
+        platform=platform,
     )
 
 
@@ -752,6 +765,7 @@ def _validate_selected_path(
     per_run_cache: dict[str, tuple[IgnoreConfig, Path | None]] | None = None,
     per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
     fixes_out: list[AppliedFix] | None = None,
+    platform: str | None = None,
 ) -> FileResults:
     """Execute selected validators through the shared policy and fixing owner.
 
@@ -790,7 +804,10 @@ def _validate_selected_path(
             _logger.debug("Skipping auto-fix for fixture file: %s", path)
         else:
             outcome = apply_authorized_fixes(
-                _get_fixers_for_path(validators, path), path, raw_codes=raw_codes, fixes_out=fixes_out
+                _get_fixers_for_path(validators, path, platform=platform),
+                path,
+                raw_codes=raw_codes,
+                fixes_out=fixes_out,
             )
             # Compare spellings: Windows paths compare equal across a case-only rename.
             if str(outcome.path) != str(path):
@@ -897,10 +914,193 @@ def _issue_to_violation(issue: ValidationIssue) -> dict:
     violation["code"] = str(issue.code)
     violation["severity"] = str(issue.severity)
     violation["message"] = str(issue.message)
-    authority = rule_authority(str(issue.code))
+    authority = issue.authority if issue.authority is not None else rule_authority(str(issue.code))
     if authority is not None:
         violation["authority"] = authority
     return violation
+
+
+def _issue_platform(issue: ValidationIssue, platform: str | None = None) -> str:
+    """Identify validation scope independently of the rule's source authority."""
+    if issue.platform is not None:
+        return issue.platform
+    entry = RULE_REGISTRY.get(str(issue.code))
+    if entry is not None:
+        if "agentskills" in entry.platforms:
+            return "agentskills"
+        if len(entry.platforms) == 1:
+            return entry.platforms[0]
+    return platform or "agentskills"
+
+
+def _scoped_result(result: ValidationResult, platform: str | None = None) -> ValidationResult:
+    def scope(issue: ValidationIssue) -> ValidationIssue:
+        return issue.model_copy(update={"platform": _issue_platform(issue, platform)})
+
+    return result.model_copy(
+        update={
+            "errors": [scope(issue) for issue in result.errors],
+            "warnings": [scope(issue) for issue in result.warnings],
+            "info": [scope(issue) for issue in result.info],
+        }
+    )
+
+
+def _matching_adapters(path: Path, adapters: dict[str, PlatformAdapter]) -> list[PlatformAdapter]:
+    if is_skill_md(path):
+        # A directly submitted SKILL.md can be compared before installation.
+        # Only adapters declaring skill paths participate in that comparison.
+        skill_name = PurePath("SKILL.md")
+        return [
+            adapter
+            for adapter in adapters.values()
+            if matches_file(adapter, PurePath(path))
+            or any(
+                skill_name.match(PurePath(pattern).name)
+                and ("skills" in PurePath(pattern).parts or PurePath(pattern).name == "SKILL.md")
+                for pattern in adapter.path_patterns()
+            )
+        ]
+    return [adapter for adapter in adapters.values() if matches_file(adapter, PurePath(path))]
+
+
+def _adapter_native_violations(
+    path: Path, adapter: PlatformAdapter, *, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None
+) -> list[dict]:
+    """Attach the producing harness before shared rule metadata is considered."""
+    platform = next(
+        (name for name, registered in PLATFORM_CLI_IDS.items() if registered == adapter.id()),
+        adapter.id().replace("_", "-"),
+    )
+    violations = list(adapter.validate(path))
+    if not violations:
+        return []
+    policy, root = _resolve_policy(path, policy_cache if policy_cache is not None else {})
+    routed: list[dict] = []
+    for violation in violations:
+        code = str(violation.get("code", ""))
+        if root is not None and _is_suppressed(policy.ignore, path, root, code):
+            continue
+        scoped = {**violation, "platform": violation.get("platform") or platform}
+        if policy.severity.get(code) in {"warning", "info"}:
+            scoped["severity"] = policy.severity[code]
+        routed.append(scoped)
+    return routed
+
+
+def _unique_scoped_results(
+    results: list[tuple[str, ValidationResult]], *, sourced_seen: set[str] | None = None
+) -> list[tuple[str, ValidationResult]]:
+    """Keep each diagnostic once per scope while retaining harness differences."""
+    seen: set[str] = set()
+    collected: list[tuple[str, ValidationResult]] = []
+    for name, result in results:
+
+        def unique(issue: ValidationIssue) -> bool:
+            identity = json.dumps(_issue_to_violation(issue), sort_keys=True, default=str)
+            identities = sourced_seen if sourced_seen is not None and issue.source_location is not None else seen
+            if identity in identities:
+                return False
+            identities.add(identity)
+            return True
+
+        errors = [issue for issue in result.errors if unique(issue)]
+        warnings = [issue for issue in result.warnings if unique(issue)]
+        info = [issue for issue in result.info if unique(issue)]
+        passed = not errors if len(errors) != len(result.errors) else result.passed
+        collected.append((name, ValidationResult(passed=passed, errors=errors, warnings=warnings, info=info)))
+    return collected
+
+
+def _without_profile_findings(result: ValidationResult, platform: str) -> ValidationResult:
+    """Remove the baseline projection owned by a separately executed profile."""
+    errors = [issue for issue in result.errors if issue.platform != platform]
+    warnings = [issue for issue in result.warnings if issue.platform != platform]
+    info = [issue for issue in result.info if issue.platform != platform]
+    passed = not errors if len(errors) != len(result.errors) else result.passed
+    return ValidationResult(passed=passed, errors=errors, warnings=warnings, info=info)
+
+
+def validate_unfiltered_path(
+    path: Path,
+    *,
+    check: bool,
+    fix: bool,
+    verbose: bool,
+    adapters: dict[str, PlatformAdapter],
+    per_run_cache: dict[str, tuple[IgnoreConfig, Path | None]] | None = None,
+    per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
+    fixes_out: list[AppliedFix] | None = None,
+    sourced_seen: set[str] | None = None,
+) -> FileResults:
+    """Run shared checks once and every applicable installed harness contract.
+
+    Fixing follows the Claude loader profile for skills so portable naming or
+    serialization preferences cannot silently rewrite accepted Claude metadata.
+    Portable conformance is still checked, read-only, after those fixes.
+    """
+    normalized = _normalize_skill_folder(path)
+    policy_cache = per_run_policy_cache if per_run_policy_cache is not None else {}
+    ignore_cache = per_run_cache if per_run_cache is not None else {}
+    fix_platform = "claude-code" if fix and is_skill_md(normalized) else None
+    if not _get_validators_for_path(normalized) and _matching_adapters(normalized, adapters):
+        initial: FileResults = {normalized: []}
+    else:
+        initial = validate_single_path(
+            path,
+            check=check,
+            fix=fix,
+            verbose=verbose,
+            per_run_cache=ignore_cache,
+            per_run_policy_cache=policy_cache,
+            fixes_out=fixes_out,
+            platform=fix_platform,
+        )
+    combined: FileResults = {}
+    for target, initial_results in initial.items():
+        baseline = initial_results
+        if fix_platform is not None:
+            baseline = validate_single_path(
+                target,
+                check=True,
+                fix=False,
+                verbose=verbose,
+                per_run_cache=ignore_cache,
+                per_run_policy_cache=policy_cache,
+            )[target]
+        matching = _matching_adapters(target, adapters)
+        has_claude_profile = is_skill_md(target) and any(adapter.id() == "claude_code" for adapter in matching)
+        results: list[tuple[str, ValidationResult]] = []
+        for name, result in baseline:
+            scoped = _scoped_result(result)
+            if has_claude_profile:
+                # The runtime profile reruns these validators against Claude's
+                # own metadata contract; keep that authoritative projection.
+                scoped = _without_profile_findings(scoped, "claude-code")
+            results.append((name, scoped))
+        for adapter in matching:
+            platform = adapter.id().replace("_", "-")
+            native = _filter_platform_violations(
+                _adapter_native_violations(target, adapter, policy_cache=policy_cache), adapter
+            )
+            if native:
+                results.append(("platform", _scoped_result(violations_to_result(native), platform)))
+            if platform == "claude-code" and is_skill_md(target):
+                if fix_platform is not None:
+                    runtime_results = initial_results
+                else:
+                    runtime_results = validate_single_path(
+                        target,
+                        check=True,
+                        fix=False,
+                        verbose=verbose,
+                        per_run_cache=ignore_cache,
+                        per_run_policy_cache=policy_cache,
+                        platform=platform,
+                    )[target]
+                results.extend((name, _scoped_result(result, platform)) for name, result in runtime_results)
+        combined[target] = _unique_scoped_results(results, sourced_seen=sourced_seen)
+    return combined
 
 
 def _violation_applies_to_adapter(violation: dict, adapter: PlatformAdapter) -> bool:
@@ -920,11 +1120,15 @@ def _violation_applies_to_adapter(violation: dict, adapter: PlatformAdapter) -> 
     if ALL_RULE_SERIES not in declared_series and code[:RULE_SERIES_PREFIX_LENGTH] not in declared_series:
         return False
 
+    scope = violation.get("platform")
+    platform = adapter.id().replace("_", "-")
+    if isinstance(scope, str) and scope != "agentskills" and scope.replace("_", "-") != platform:
+        return False
+
     entry = RULE_REGISTRY.get(code)
     if entry is None:
         return True
 
-    platform = adapter.id().replace("_", "-")
     return "agentskills" in entry.platforms or platform in entry.platforms
 
 
@@ -938,7 +1142,10 @@ def _filter_platform_violations(violations: list[dict], adapter: PlatformAdapter
 
 
 def _platform_core_issues(
-    path: Path, *, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None
+    path: Path,
+    *,
+    policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
+    platform: str | None = None,
 ) -> list[ValidationIssue]:
     """Collect non-AS core findings once for projection through adapters.
 
@@ -951,7 +1158,7 @@ def _platform_core_issues(
     Raises:
         typer.Exit: If a core-supported path does not exist.
     """
-    validators = _get_validators_for_path(path)
+    validators = _get_validators_for_path(path, platform=platform)
     if not validators:
         return []
     if not path.exists():
@@ -959,7 +1166,7 @@ def _platform_core_issues(
         raise typer.Exit(2) from None
     normalized_path = _normalize_skill_folder(path)
     if normalized_path != path:
-        validators = _get_validators_for_path(normalized_path)
+        validators = _get_validators_for_path(normalized_path, platform=platform)
     validators = [validator for validator in validators if not isinstance(validator, AsSeriesValidator)]
     file_results = _validate_selected_path(normalized_path, validators, fix=False, per_run_policy_cache=policy_cache)
     return [
@@ -975,56 +1182,31 @@ def run_platform_checks(
 ) -> list[dict]:
     """Run standalone adapter-native and non-AS core validation.
 
-    This compatibility entry point continues to omit shared AS findings.
-    validate_file owns AS and shares one core collection across its adapters.
+    This compatibility entry point continues to omit portable AS findings.
+    validate_file owns the selected platform's portable conformance pass.
 
     Returns:
         Adapter-native and core findings permitted by the routing contract.
     """
-    violations = list(adapter.validate(path))
-    violations.extend(_issue_to_violation(issue) for issue in _platform_core_issues(path, policy_cache=policy_cache))
-    return _filter_platform_violations(violations, adapter)
+    violations = _adapter_native_violations(path, adapter, policy_cache=policy_cache)
+    platform = adapter.id().replace("_", "-")
+    violations.extend(
+        _issue_to_violation(issue)
+        for issue in _platform_core_issues(path, policy_cache=policy_cache, platform=platform)
+    )
+    routed = _filter_platform_violations(violations, adapter)
+    result = _scoped_result(violations_to_result(routed), platform)
+    return [_issue_to_violation(issue) for issue in (*result.errors, *result.warnings, *result.info)]
 
 
-def _shared_skill_compatibility_violations(
-    path: Path, frontmatter: dict, policy: ValidationPolicy | None
-) -> list[dict]:
-    """Preserve the omitted-platform no-adapter SKILL.md behavior.
-
-    This is deliberately outside the explicit-platform routing contract.
-    validate_file historically reports canonical FM/SK checks even when no
-    adapter claims a directly supplied SKILL.md; retaining that library seam
-    avoids changing the default/omitted route while explicit adapters consume
-    the authoritative declaration-driven core pipeline.
+def _skill_md_violations(path: Path, *, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]]) -> list[dict]:
+    """Return portable SKILL.md conformance before explicit adapter dispatch.
 
     Returns:
-        Legacy FM/SK findings for an otherwise unclaimed SKILL.md.
+        AS findings for adapters that consume the portable skills contract.
     """
-    issues = [
-        issue.model_copy(update={"severity": "error"})
-        for issue in check_fm001(frontmatter, path, "skill")
-        if issue.field == "description"
-    ]
-    issues.extend(check_fm010(frontmatter, path, "skill"))
-    complexity = ComplexityValidator().validate(path, policy)
-    issues.extend([*complexity.errors, *complexity.warnings])
-    return [_issue_to_violation(issue) for issue in issues]
-
-
-def _skill_md_violations(
-    path: Path, *, compatibility_fallback: bool, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]]
-) -> list[dict]:
-    """Return once-per-SKILL.md findings before adapter dispatch.
-
-    Returns:
-        AS findings plus the legacy no-adapter FM/SK compatibility findings
-        when the omitted route has no matching adapter.
-    """
-    frontmatter_data, body_lines, yaml_err, colon_fields = parse_skill_md(path)
+    frontmatter_data, body_lines, _yaml_err, _colon_fields = parse_skill_md(path)
     violations: list[dict] = []
-
-    if yaml_err is not None and compatibility_fallback:
-        violations.append({"code": str(FM002), "severity": "error", "message": f"Invalid YAML frontmatter: {yaml_err}"})
 
     policy, policy_root = _resolve_policy(path, policy_cache)
     violations.extend(
@@ -1036,10 +1218,6 @@ def _skill_md_violations(
             error_threshold=policy.thresholds.get("SK007", TOKEN_ERROR_THRESHOLD),
         )
     )
-    if compatibility_fallback:
-        violations.extend(_issue_to_violation(issue) for issue in _fm009_recovery_warnings(colon_fields))
-        violations.extend(_shared_skill_compatibility_violations(path, frontmatter_data, policy))
-
     if policy.ignore and policy_root is not None:
         violations = [v for v in violations if not _is_suppressed(policy.ignore, path, policy_root, str(v.get("code")))]
 
@@ -1061,48 +1239,45 @@ def validate_file(
 ) -> list[dict]:
     """Dispatch explicit-platform validation using adapter routing contracts.
 
-    A SKILL.md runs AS once. Adapter-native and core findings then use the same
-    per-adapter declaration and rule metadata, so the runtime cannot emit a
-    registered series that the selected adapter does not route.
+    Omitting a platform compares shared portable checks and installed harnesses.
+    An explicit platform uses its metadata profile and routing declarations;
+    Claude Code does not inherit stricter portable name/description constraints.
 
     Returns:
         Violation dictionaries produced by the selected routing mode.
     """
+    if platform_override is None:
+        results = validate_unfiltered_path(
+            path, adapters=adapters, check=True, fix=False, verbose=True, per_run_policy_cache=policy_cache
+        )
+        return [
+            _issue_to_violation(issue)
+            for validator_results in results.values()
+            for _name, result in validator_results
+            for issue in (*result.errors, *result.warnings, *result.info)
+        ]
+
     resolved_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = (
         policy_cache if policy_cache is not None else {}
     )
-    pure = PurePath(path)
-    if platform_override:
-        matching = [adapters[platform_override]]
-    else:
-        matching = [adapter for adapter in adapters.values() if matches_file(adapter, pure)]
+    adapter = adapters[platform_override]
 
     skill_violations = (
-        _skill_md_violations(
-            path, compatibility_fallback=platform_override is None and not matching, policy_cache=resolved_policy_cache
-        )
-        if is_skill_md(path)
+        _skill_md_violations(path, policy_cache=resolved_policy_cache)
+        if is_skill_md(path) and platform_override != "claude_code"
         else []
     )
-    if not matching:
-        return skill_violations
+    violations = _filter_platform_violations(skill_violations, adapter)
 
-    violations = [
-        violation
-        for violation in skill_violations
-        if any(_violation_applies_to_adapter(violation, adapter) for adapter in matching)
-    ]
+    platform = platform_override.replace("_", "-")
+    core_issues = _platform_core_issues(path, policy_cache=resolved_policy_cache, platform=platform)
+    _logger.debug("Validating %s with adapter %s", path, adapter.id())
+    adapter_violations = _adapter_native_violations(path, adapter, policy_cache=resolved_policy_cache)
+    adapter_violations.extend(_issue_to_violation(issue) for issue in core_issues)
+    violations.extend(_filter_platform_violations(adapter_violations, adapter))
 
-    core_issues = _platform_core_issues(path, policy_cache=resolved_policy_cache)
-    for adapter in matching:
-        _logger.debug("Validating %s with adapter %s", path, adapter.id())
-        # Preserve the existing per-adapter output multiplicity and native-first
-        # ordering while sharing the already-collected core findings.
-        adapter_violations = list(adapter.validate(path))
-        adapter_violations.extend(_issue_to_violation(issue) for issue in core_issues)
-        violations.extend(_filter_platform_violations(adapter_violations, adapter))
-
-    return violations
+    result = _scoped_result(violations_to_result(violations), platform)
+    return [_issue_to_violation(issue) for issue in (*result.errors, *result.warnings, *result.info)]
 
 
 def _resolve_platform_override(platform: str | None) -> str | None:
@@ -1155,6 +1330,8 @@ def violations_to_result(violations: list[dict]) -> ValidationResult:
                 source_location=violation.get("source_location"),
                 suggestion=(str(violation["suggestion"]) if violation.get("suggestion") is not None else None),
                 docs_url=(str(violation["docs_url"]) if violation.get("docs_url") is not None else None),
+                platform=(str(violation["platform"]) if violation.get("platform") is not None else None),
+                authority=violation.get("authority"),
             )
         )
     errors = [issue for issue in issues if issue.severity == "error"]
@@ -1449,7 +1626,7 @@ def main(
             filter_glob,
             filter_type,
             platform_adapter=ADAPTERS[platform_override] if platform_override is not None else None,
-            platform_adapters=tuple(ADAPTERS.values()) if platform_override is not None else None,
+            platform_adapters=tuple(ADAPTERS.values()),
         )
         if platform_override is not None:
             expanded_paths = [_normalize_skill_folder(path) for path in expanded_paths]
@@ -1463,20 +1640,23 @@ def main(
         # tree for every file when many files share the same config root.
         per_run_cache: dict[str, tuple[IgnoreConfig, Path | None]] = {}
         per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = {}
+        sourced_seen: set[str] = set()
 
         def _validate_with_cache(
             p: Path, *, check: bool, fix: bool, verbose: bool, fixes_out: list[AppliedFix] | None = None
         ) -> FileResults:
             # The validators and rules for one path each parse its frontmatter; share those parses.
             with shared_yaml_parses():
-                return validate_single_path(
+                return validate_unfiltered_path(
                     p,
+                    adapters=ADAPTERS,
                     check=check,
                     fix=fix,
                     verbose=verbose,
                     per_run_cache=per_run_cache,
                     per_run_policy_cache=per_run_policy_cache,
                     fixes_out=fixes_out,
+                    sourced_seen=sourced_seen if not fix else None,
                 )
 
         if formatted_output or action_report is not None:

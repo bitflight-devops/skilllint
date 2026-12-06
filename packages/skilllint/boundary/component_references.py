@@ -10,6 +10,7 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 
 ComponentKind = Literal["skills", "agents", "commands"]
 _COMPONENT_FIELD = TypeAdapter(str | list[JsonValue])
+_COMMAND_MAP = TypeAdapter(dict[str, JsonValue])
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,9 @@ class ComponentReference:
         return ResolvedComponent(False)
 
 
-def component_references_from_raw(value: object) -> tuple[ComponentReference, ...] | None:
+def component_references_from_raw(
+    value: object, kind: ComponentKind | None = None
+) -> tuple[ComponentReference, ...] | None:
     """Normalize a scalar/list declaration without coercing invalid items to paths.
 
     Missing or malformed fields return None. Malformed list members remain the
@@ -92,6 +95,22 @@ def component_references_from_raw(value: object) -> tuple[ComponentReference, ..
     Returns:
         Authored path references, or None when no declaration can be ingested.
     """
+    # The commands object-map form replaces default command discovery even
+    # when it contains only inline content. An empty tuple preserves that
+    # authored declaration, whereas None means absent/unrecognized.
+    if kind == "commands" and isinstance(value, dict):
+        try:
+            commands = _COMMAND_MAP.validate_python(value, strict=True)
+        except ValidationError:
+            return None
+        references: list[ComponentReference] = []
+        for entry in commands.values():
+            if not isinstance(entry, dict) or "content" in entry:
+                continue
+            source = entry.get("source")
+            if isinstance(source, str) and "\x00" not in source:
+                references.append(ComponentReference(source))
+        return tuple(references)
     try:
         parsed = _COMPONENT_FIELD.validate_python(value, strict=True)
     except ValidationError:

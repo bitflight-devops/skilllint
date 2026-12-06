@@ -73,6 +73,8 @@ def _repository_file(path: Path, root: Path) -> str | None:
 def _description(issue: ValidationIssue) -> str:
     """Return the full finding text, explicitly labelling unknown positions."""
     description = f"{issue.field}: {issue.message}" if issue.field else issue.message
+    if issue.platform:
+        description = f"[{issue.platform}] {description}"
     source = issue.source_location
     if source is None or source.start is None:
         description = f"[file-level; line 1 is a display anchor, not a source position] {description}"
@@ -136,7 +138,9 @@ def gitlab_report(file_results: FileResults, *, verbose: bool = False) -> tuple[
                     else "info",
                     location=GitLabLocation(path=path, lines=GitLabLines(begin=start.line if start else 1)),
                 )
-                identity = json.dumps([path, validator, issue.code, issue.field, issue.message], ensure_ascii=True)
+                identity = json.dumps(
+                    [path, validator, issue.platform, issue.code, issue.field, issue.message], ensure_ascii=True
+                )
                 order = (
                     start.line if start else 0,
                     start.column if start else 0,

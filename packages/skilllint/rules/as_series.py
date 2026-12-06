@@ -357,6 +357,24 @@ def _find_plugin_json_in_ancestry(path: pathlib.Path) -> bool:
     return False
 
 
+def _registered_skill(path: pathlib.Path) -> bool:
+    """Resolve explicit skill registration through the shared manifest boundary."""
+    from skilllint.boundary.component_references import component_references_from_raw  # noqa: PLC0415
+    from skilllint.plugin_manifest import load_plugin_json  # noqa: PLC0415
+
+    for plugin_dir in path.parents:
+        manifest = load_plugin_json(plugin_dir)
+        if manifest is None:
+            continue
+        references = component_references_from_raw(manifest.get("skills"), "skills") or ()
+        for reference in references:
+            for target in reference.resolve(plugin_dir, "skills").paths:
+                skill = target / "SKILL.md" if target.is_dir() else target
+                if skill.resolve() == path.resolve():
+                    return True
+    return False
+
+
 def _count_levels_under_skills(path: pathlib.Path) -> int:
     """Count the number of directory levels between a skills/ directory and path.
 
@@ -432,7 +450,7 @@ def _check_as009(path: pathlib.Path) -> dict | None:
         a plugin, add the path to the ``skills`` array in ``plugin.json``.
     """
     levels = _count_levels_under_skills(path)
-    if levels <= 1:
+    if levels <= 1 or _registered_skill(path):
         return None
 
     in_plugin = _find_plugin_json_in_ancestry(path)

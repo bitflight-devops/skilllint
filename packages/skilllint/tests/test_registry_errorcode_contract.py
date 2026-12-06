@@ -27,7 +27,27 @@ import skilllint.rules  # noqa: F401  # populates RULE_REGISTRY via @skilllint_r
 from skilllint.plugin_validator import ErrorCode
 from skilllint.rule_registry import RULE_REGISTRY
 
-_KNOWN_REGISTRY_ONLY = frozenset({"AS001", "AS006", "AS008", "AS009"})
+# New documented checks register through RULE_REGISTRY; the legacy partial
+# ErrorCode enum is not the catalog or the extension interface.
+_KNOWN_REGISTRY_ONLY = frozenset({
+    "AS001",
+    "AS006",
+    "AS008",
+    "AS009",
+    "CC001",
+    "CC002",
+    "CC003",
+    "CC004",
+    "CC005",
+    "CC006",
+    "CC007",
+    "CB001",
+    "CB002",
+    "HK006",
+    "PD004",
+    "PD005",
+    "PD006",
+})
 _KNOWN_ENUM_ONLY = frozenset({"CM001"})
 
 

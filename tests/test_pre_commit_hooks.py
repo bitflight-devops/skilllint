@@ -48,9 +48,9 @@ def staged_repository(tmp_path: Path) -> Path:
     fixable_skill.parent.mkdir()
     fixable_skill.write_text(
         "---\n"
-        "name: fixable-skill\n"
-        "description: Use this skill when testing the published fix hook.\n"
-        "tools:\n"
+        "name: fixable\n"
+        "description: Use when testing hook syntax: repair this colon.\n"
+        "allowed-tools:\n"
         "  - Read\n"
         "  - Grep\n"
         "---\n\n"
@@ -95,7 +95,7 @@ def test_skilllint_hook_runs_matching_files_and_skips_unmatched_paths(
     assert clean_result.returncode == 0, clean_result.stdout + clean_result.stderr
     assert invalid_result.returncode == 1, invalid_result.stdout + invalid_result.stderr
     assert "FM010" in invalid_result.stdout
-    assert "skills/invalid/SKILL.md:2:1: error[FM010] name:" in invalid_result.stdout
+    assert "skills/invalid/SKILL.md:2:1: error[FM010] [agentskills] name:" in invalid_result.stdout
     assert "\x1b" not in invalid_result.stdout
     assert "FrontmatterValidator" not in invalid_result.stdout
     assert "Validation Summary" not in invalid_result.stdout
@@ -120,7 +120,8 @@ def test_skilllint_fix_hook_edits_once_then_is_idempotent(staged_repository: Pat
 
     assert first_result.returncode == 1, first_result.stdout + first_result.stderr
     assert after_first_run != before
-    assert "tools: Read, Grep" in after_first_run
+    assert 'description: "Use when testing hook syntax: repair this colon."' in after_first_run
+    assert "  - Read" in after_first_run
     assert "\x1b" not in first_result.stdout
     assert "Fixes applied" not in first_result.stdout
     assert second_result.returncode == 0, second_result.stdout + second_result.stderr

@@ -126,7 +126,7 @@ def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyP
     path = tmp_path / "fixme/SKILL.md"
     path.parent.mkdir()
     path.write_text(
-        "---\nname: fixme\ndescription: Use when testing the gitlab output format.\ntools:\n  - Read\n  - Grep\n---\nBody.\n"
+        "---\nname: fixme\ndescription: Use when testing output: GitLab reports.\nallowed-tools:\n  - Read\n  - Grep\n---\nBody.\n"
     )
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".git").mkdir()
@@ -138,7 +138,8 @@ def test_fix_and_record_collect_once(tmp_path: Path, monkeypatch: pytest.MonkeyP
     )
     assert result.exit_code == 0
     assert collect.call_count == 1
-    assert "  - Read" not in path.read_text()
+    assert 'description: "Use when testing output: GitLab reports."' in path.read_text()
+    assert "  - Read" in path.read_text()
     assert "FIXED" not in result.stdout
     assert "Fixes applied" not in result.stdout
 
@@ -165,13 +166,13 @@ def test_outside_finding_is_not_silently_lost(tmp_path, monkeypatch):
     (root / ".git").mkdir()
     monkeypatch.chdir(root)
     path = tmp_path / "SKILL.md"
-    path.write_text("---\nname: Bad_Name\ndescription: Use when testing GitLab safely.\n---\nBody.\n")
+    path.write_text("---\nname: anthropic-skills\ndescription: Use when testing GitLab safely.\n---\nBody.\n")
     result = CliRunner().invoke(
         plugin_validator.app, ["check", "--platform", "claude-code", "--output-format", "gitlab", str(path)]
     )
     assert result.exit_code == 1
     assert json.loads(result.stdout) == []
-    assert '"code": "FM010"' in result.stderr
+    assert '"code": "CC002"' in result.stderr
     assert "omitted a finding with no repository file" in result.stderr
 
 
@@ -181,7 +182,7 @@ def test_nested_repository_cwd_reports_root_relative_source(tmp_path, monkeypatc
     nested.mkdir()
     monkeypatch.chdir(nested)
     path = nested / "SKILL.md"
-    path.write_text("---\nname: Bad_Name\ndescription: Use when testing GitLab safely.\n---\nBody.\n")
+    path.write_text("---\nname: anthropic-skills\ndescription: Use when testing GitLab safely.\n---\nBody.\n")
     result = CliRunner().invoke(
         plugin_validator.app, ["check", "--platform", "claude-code", "--output-format", "gitlab", "SKILL.md"]
     )
