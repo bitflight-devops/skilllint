@@ -40,7 +40,12 @@ from skilllint.frontmatter_yaml import (
 from skilllint.models import ValidationIssue, ValidationResult, YamlValue
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.ag_series import check_ag001, check_ag002, check_ag003
-from skilllint.rules.cc_skill_series import check_cc002, check_claude_skill, claude_skill_folder_repair
+from skilllint.rules.cc_skill_series import (
+    check_cc002,
+    check_claude_mapped_command_names,
+    check_claude_skill,
+    claude_skill_folder_repair,
+)
 from skilllint.rules.fm_series import _fm009_recovery_warnings, check_fm004, check_fm007, check_fm010
 from skilllint.source_location import SourceLocation, source_digest
 from skilllint.validators.hooks import HookValidator
@@ -458,6 +463,23 @@ def _with_frontmatter_locations(
         warnings=[locate(issue) for issue in result.warnings],
         info=[locate(issue) for issue in result.info],
     )
+
+
+class ClaudeCommandMapNameValidator:
+    """Check a source's mapped command role independently of its metadata role."""
+
+    def validate(self, path: Path) -> ValidationResult:
+        """Keep skill/agent metadata ownership while locating command-map names."""
+        issues = check_claude_mapped_command_names(path) or []
+        return ValidationResult(passed=not issues, errors=issues, warnings=[], info=[])
+
+    def can_fix(self) -> bool:
+        """Return False; changing an authored invocation name requires intent."""
+        return False
+
+    def fix(self, path: Path) -> list[str]:
+        """Leave the manifest key and the source file unchanged."""
+        raise NotImplementedError("Command-map names require an authored manifest edit")
 
 
 class FrontmatterValidator:
@@ -1236,6 +1258,7 @@ class NameFormatValidator:
 
 __all__ = [
     "NAME_PATTERN",
+    "ClaudeCommandMapNameValidator",
     "FrontmatterValidator",
     "NameFormatValidator",
     "_build_validation_result",

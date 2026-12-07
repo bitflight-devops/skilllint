@@ -6,6 +6,10 @@ to command objects in `.claude-plugin/plugin.json`. The reviewed baseline is
 [capture inventory](claude-code-manifest-commands-2026-12-07-sources.json) freezes
 the verified authority bytes. Evidence consists of official documentation and
 public Skilllint scans; no authored command was executed in Claude Code.
+The source-name follow-up used baseline
+`3e39e2f9dc34067ce6c4dfc61c983e4376e7b062` (PR388). Forced captures of the
+manifest, components, skills and troubleshooting guides retained the same
+verified bytes; the linked errors and plugin CLI captures were also verified.
 
 ## Authored map checks
 
@@ -19,7 +23,7 @@ a map source. Unknown command-entry keys do not acquire invented constraints.
 
 | Authored input | Check | Source contract |
 | --- | --- | --- |
-| Inline command key | CC002 | The key is the actual invocation name; the skills guide's [refused-character rules](https://code.claude.com/docs/en/skills.md#characters-a-skill-name-cant-hold) apply to custom commands. No portable kebab-case limit or plugin skill-folder sanitization is imposed. Source-backed map keys retain their existing command-file check. |
+| Inline or source-backed command key | CC002 | The key is the actual invocation name; the skills guide's [refused-character rules](https://code.claude.com/docs/en/skills.md#characters-a-skill-name-cant-hold) apply to custom commands. No portable kebab-case limit or plugin skill-folder sanitization is imposed. |
 | Inline `content` | CB001 | The manifest defines it as the command body. The skills guide applies [dynamic context](https://code.claude.com/docs/en/skills.md#inject-dynamic-context) to plugin custom commands, and the [errors reference](https://code.claude.com/docs/en/errors.md#no-shell-command-was-run) documents literal controls refused by either shell. No command or substitution is executed. |
 | Map `allowedTools` | CB002 | The manifest defines tools usable without prompting, matching skill preapproval semantics. The [permission grammar](https://code.claude.com/docs/en/permissions.md#permission-rule-syntax) supplies the existing lexical checks for malformed or ineffective grants. This composition does not establish effective runtime permission. |
 
@@ -37,11 +41,24 @@ is root `SKILL.md`. Explicit Claude scans validate that command once and still
 report manifest defects. The separate root-skill fallback remains discoverable
 when it is an actual skill rather than a registered command.
 
-Mapped source names retain their command-file owner: scanning only the
-manifest does not run their name check. A plugin-root or direct source scan
-does. Extending that check to manifest-only scans needs explicit shared
-ownership so the manifest and source pass do not report the same key twice,
-including command-filtered and fix scans.
+Mapped names identify their authored manifest key from root, manifest-only,
+source-only, command-filtered and fix scans. The scan collector retains one
+name finding per key and harness after all fixes and suppression. Different
+keys sharing a source and distinct lexical plugin locations remain separate;
+ordinary Markdown diagnostics retain their original multiplicity and spans.
+Relative and parent path spellings normalize without resolving symlinks into
+a different installed plugin location.
+A source separately registered as a skill or agent retains that metadata
+profile; an independent map-name check inspects its matching command aliases
+even when its frontmatter is missing or malformed.
+
+A map-key name finding uses the manifest's source-specific ignore config. A
+Markdown filename-specific CC002 suppression does not suppress a name authored
+in JSON. Filename-based commands still use their Markdown filename and config.
+A well-shaped string source entry has a checkable key even when its file is
+missing or its path is invalid: independent path findings remain, and the name
+check does not imply the command loaded. Invalid source/content selection or
+payload shape remains PL002-owned.
 
 ## Unresolved runtime boundaries
 
@@ -62,8 +79,11 @@ session policy and substituted prompt size remain runtime-dependent.
 
 The [troubleshooting guide](https://code.claude.com/docs/en/plugins/troubleshooting.md)
 also documents `SKILL.md` children under custom command directories. That is a
-separate discovery boundary for the next review; it does not establish
-arbitrary recursive flat Markdown loading.
+separate discovery boundary: the reviewed quote does not settle those
+children's invocation naming, `name`/`paths` profile or exact recursion depth.
+The prewalk confirmed such a child is currently missed; no production discovery
+expansion selects a metadata profile from its filename alone. The quote does
+not establish arbitrary recursive flat Markdown loading.
 
 ## Repeating this review
 
