@@ -309,7 +309,9 @@ def _resolve_policy(
     return result
 
 
-def _is_suppressed(ignore_config: IgnoreConfig, file_path: Path, config_root: Path, code: str) -> bool:
+def _is_suppressed(
+    ignore_config: IgnoreConfig, file_path: Path, config_root: Path, code: str, *, follow_file_symlinks: bool = True
+) -> bool:
     """Check whether an issue code is suppressed for a given file path.
 
     Matching is by prefix: a key of "skills/python3-development" suppresses the
@@ -321,6 +323,8 @@ def _is_suppressed(ignore_config: IgnoreConfig, file_path: Path, config_root: Pa
         config_root: Directory containing the resolved config file (plugin root
             or .skilllint.json parent). Used to compute the relative path.
         code: Error code string (e.g. "SK006") to check.
+        follow_file_symlinks: Resolve the final file link, unless the finding
+            belongs to an installed manifest name rather than its shared target.
 
     Returns:
         True if this code is suppressed for file_path, False otherwise.
@@ -328,7 +332,8 @@ def _is_suppressed(ignore_config: IgnoreConfig, file_path: Path, config_root: Pa
     if not ignore_config:
         return False
     try:
-        rel = file_path.resolve().relative_to(config_root.resolve())
+        source = file_path.resolve() if follow_file_symlinks else file_path.parent.resolve() / file_path.name
+        rel = source.relative_to(config_root.resolve())
     except ValueError:
         return False
     rel_str = rel.as_posix()
@@ -372,7 +377,9 @@ def _filter_result_by_ignore(
         if identity is not None:
             source, _field, _platform = identity
             source_ignore, source_root = _resolve_ignore_config(source, source_cache)
-            return source_root is None or not _is_suppressed(source_ignore, source, source_root, str(issue.code))
+            return source_root is None or not _is_suppressed(
+                source_ignore, source, source_root, str(issue.code), follow_file_symlinks=False
+            )
         return config_root is None or not _is_suppressed(ignore_config, file_path, config_root, str(issue.code))
 
     errors = [i for i in result.errors if keep(i)]
