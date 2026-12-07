@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from skilllint.boundary.component_references import manifest_commands_from_raw
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
-from skilllint.rules.cc_skill_series import check_claude_command_invocation_name
+from skilllint.rules.cc_skill_series import check_claude_command_map_name
 from skilllint.rules.claude_body_series import check_cb001, check_cb002
 from skilllint.source_location import SourceLocation
 
@@ -37,7 +37,7 @@ def check_claude_manifest_commands(path: Path) -> list[ValidationIssue]:
 
     Decoded body offsets do not describe the authored JSON, so these findings
     identify the manifest and field without fabricating line coordinates.
-    Source-backed names remain with the existing command-file checker.
+    Map names have the same authored identity from manifest and file checks.
     """
     manifest = ingest_plugin_manifest(path)
     if isinstance(manifest, PluginManifestDefect):
@@ -45,9 +45,9 @@ def check_claude_manifest_commands(path: Path) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
     for entry in manifest_commands_from_raw(manifest.get("commands")):
         field = f"commands.{entry.name}"
+        issues.extend(check_claude_command_map_name(entry.name, path))
         observations: list[tuple[str, ValidationIssue]] = []
         if entry.content is not None:
-            observations.extend((field, issue) for issue in check_claude_command_invocation_name(entry.name))
             observations.extend(
                 (f"{field}.content", _with_inline_body_position(issue)) for issue in check_cb001(entry.content, path)
             )

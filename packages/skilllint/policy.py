@@ -15,6 +15,7 @@ from typing import TypeAlias
 
 import msgspec.json
 
+from skilllint.command_identity import command_map_name_identity
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD
 
@@ -308,7 +309,9 @@ def _resolve_policy(
     return result
 
 
-def _is_suppressed(ignore_config: IgnoreConfig, file_path: Path, config_root: Path, code: str) -> bool:
+def _is_suppressed(
+    ignore_config: IgnoreConfig, file_path: Path, config_root: Path, code: str, *, follow_file_symlinks: bool = True
+) -> bool:
     """Check whether an issue code is suppressed for a given file path.
 
     Matching is by prefix: a key of "skills/python3-development" suppresses the
@@ -320,6 +323,8 @@ def _is_suppressed(ignore_config: IgnoreConfig, file_path: Path, config_root: Pa
         config_root: Directory containing the resolved config file (plugin root
             or .skilllint.json parent). Used to compute the relative path.
         code: Error code string (e.g. "SK006") to check.
+        follow_file_symlinks: Resolve the final file link, unless the finding
+            belongs to an installed manifest name rather than its shared target.
 
     Returns:
         True if this code is suppressed for file_path, False otherwise.
@@ -327,7 +332,8 @@ def _is_suppressed(ignore_config: IgnoreConfig, file_path: Path, config_root: Pa
     if not ignore_config:
         return False
     try:
-        rel = file_path.resolve().relative_to(config_root.resolve())
+        source = file_path.resolve() if follow_file_symlinks else file_path.parent.resolve() / file_path.name
+        rel = source.relative_to(config_root.resolve())
     except ValueError:
         return False
     rel_str = rel.as_posix()
@@ -342,28 +348,39 @@ def _is_suppressed(ignore_config: IgnoreConfig, file_path: Path, config_root: Pa
 
 
 def _filter_result_by_ignore(
-    result: ValidationResult, file_path: Path, config_root: Path, ignore_config: IgnoreConfig
+    result: ValidationResult, file_path: Path, config_root: Path | None, ignore_config: IgnoreConfig
 ) -> ValidationResult:
     """Return a new ValidationResult with suppressed issues removed.
 
     Suppressed issues are dropped entirely (not downgraded to info).
     The passed flag is recomputed from the remaining errors.
+    A canonical command-map name uses the manifest's config and source path;
+    other findings keep the checked path's existing suppression behavior.
 
     Args:
         result: Original validation result.
         file_path: Path to the file that was validated.
-        config_root: Directory containing the resolved config file (plugin root
-            or .skilllint.json parent). Used for relative-path prefix matching.
+        config_root: Directory containing the checked path's config, if any.
         ignore_config: Loaded ignore config.
 
     Returns:
         Filtered ValidationResult (same object if nothing was suppressed).
     """
-    if not ignore_config:
+    issues = (*result.errors, *result.warnings, *result.info)
+    if not ignore_config and not any(command_map_name_identity(issue) is not None for issue in issues):
         return result
 
+    source_cache: dict[str, tuple[IgnoreConfig, Path | None]] = {}
+
     def keep(issue: ValidationIssue) -> bool:
-        return not _is_suppressed(ignore_config, file_path, config_root, str(issue.code))
+        identity = command_map_name_identity(issue)
+        if identity is not None:
+            source, _field, _platform = identity
+            source_ignore, source_root = _resolve_ignore_config(source, source_cache)
+            return source_root is None or not _is_suppressed(
+                source_ignore, source, source_root, str(issue.code), follow_file_symlinks=False
+            )
+        return config_root is None or not _is_suppressed(ignore_config, file_path, config_root, str(issue.code))
 
     errors = [i for i in result.errors if keep(i)]
     warnings = [i for i in result.warnings if keep(i)]

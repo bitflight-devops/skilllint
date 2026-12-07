@@ -21,6 +21,7 @@ from skilllint.frontmatter_core import ClaudeSkillFrontmatter, CommandFrontmatte
 from skilllint.models import ValidationIssue, YamlValue
 from skilllint.plugin_manifest import load_plugin_json
 from skilllint.rule_registry import rule_reference, skilllint_rule
+from skilllint.source_location import SourceLocation
 
 _SKILLS_URL = "https://code.claude.com/docs/en/skills.md"
 _PATHS_URL = "https://code.claude.com/docs/en/memory.md#path-specific-rules"
@@ -150,13 +151,10 @@ def _reserved_namespace(name: str) -> bool:
 
 
 def _command_name_parts(path: Path, plugin: Path | None) -> tuple[tuple[str, ...], ...]:
-    """Find filename-derived names or the map keys that replace a source name."""
+    """Find filename-derived names outside command-map registrations."""
     if plugin is not None:
         manifest = load_plugin_json(plugin)
         declared = manifest.get("commands") if manifest is not None else None
-        named = command_source_references_from_raw(declared)
-        if named is not None:
-            return tuple((name,) for name, reference in named if reference.resolve_target(plugin) == path)
         references = component_references_from_raw(declared, "commands")
         if references is not None:
             parts: list[tuple[str, ...]] = []
@@ -180,6 +178,29 @@ def _command_name_parts(path: Path, plugin: Path | None) -> tuple[tuple[str, ...
     return (path.relative_to(commands).with_suffix("").parts,)
 
 
+def check_claude_mapped_command_names(path: Path) -> list[ValidationIssue] | None:
+    """Check registrations independently of a source's other capability roles.
+
+    None means no command map governs this path; an empty list means a map
+    exists but has no refused name for this source. No filename rule applies
+    to an unmapped file merely because a command map exists in its plugin.
+    """
+    path = Path(os.path.normpath(path.absolute()))
+    plugin = _plugin_root(path)
+    if plugin is None:
+        return None
+    manifest = load_plugin_json(plugin)
+    named = command_source_references_from_raw(manifest.get("commands") if manifest is not None else None)
+    if named is None:
+        return None
+    return [
+        issue
+        for name, reference in named
+        if reference.resolve_target(plugin) == path
+        for issue in check_claude_command_map_name(name, plugin / ".claude-plugin" / "plugin.json")
+    ]
+
+
 def check_claude_command_name(path: Path) -> list[ValidationIssue]:
     """Check command filenames and map names without interpreting ignored metadata.
 
@@ -191,6 +212,9 @@ def check_claude_command_name(path: Path) -> list[ValidationIssue]:
     basename is checked, without inferring folder or combined-length defects.
     """
     path = Path(os.path.normpath(path.absolute()))
+    mapped = check_claude_mapped_command_names(path)
+    if mapped is not None:
+        return mapped
     plugin = _plugin_root(path)
     local = plugin is None and any(
         parent.name == "commands" and parent.parent.name == ".claude" for parent in path.parents
@@ -204,6 +228,15 @@ def check_claude_command_name(path: Path) -> list[ValidationIssue]:
 def check_claude_command_invocation_name(name: str) -> list[ValidationIssue]:
     """Check a plugin command-map key without inventing a filesystem path."""
     return _command_name_issues((name,), local=False)
+
+
+def check_claude_command_map_name(name: str, manifest: Path) -> list[ValidationIssue]:
+    """Locate a map-key defect at its authored JSON source from any entrypoint."""
+    manifest = Path(os.path.normpath(manifest.absolute()))
+    return [
+        issue.model_copy(update={"field": f"commands.{name}", "source_location": SourceLocation(path=manifest)})
+        for issue in check_claude_command_invocation_name(name)
+    ]
 
 
 def _command_name_issues(parts: tuple[str, ...], *, local: bool) -> list[ValidationIssue]:
