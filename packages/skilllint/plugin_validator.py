@@ -123,6 +123,7 @@ from skilllint.validators.claude_skill_body import ClaudeSkillBodyValidator
 from skilllint.validators.content import ComplexityValidator, DescriptionValidator, MarkdownTokenCounter
 from skilllint.validators.frontmatter import (  # noqa: F401 - compatibility re-exports
     NAME_PATTERN,
+    ClaudeCommandMapNameValidator,
     FrontmatterValidator,
     NameFormatValidator,
     _build_validation_result,
@@ -500,11 +501,14 @@ def _get_validators_for_path(path: Path, *, platform: str | None = None) -> list
     platform = platform.replace("_", "-") if platform is not None else None
     file_type = FileType.detect_file_type(path)
     validators: list[Validator] = [SymlinkTargetValidator()]
+    # A file can have a skill/agent metadata role and also supply a mapped
+    # command. Inspect that declaration without reclassifying its metadata.
+    validators.extend([ClaudeCommandMapNameValidator()] if file_type in {FileType.SKILL, FileType.AGENT} else [])
 
     if file_type in _NAME_BEARING_FILE_TYPES:
         fm_req = _frontmatter_requirement(path)
         if fm_req == _FrontmatterRequirement.EXEMPT:
-            return [SymlinkTargetValidator()]
+            return validators
         if fm_req == _FrontmatterRequirement.REQUIRED or _file_has_frontmatter(path):
             validators.extend([
                 FrontmatterValidator(platform=platform),
@@ -615,9 +619,8 @@ def _collect_validator_results(
     Args:
         validators: Validators to run.
         path: Path to validate.
-        config_root: Directory containing the resolved config file (plugin root
-            or .skilllint.json parent). Used as the base for relative-path
-            prefix matching. Pass ``None`` to skip filtering.
+        config_root: Directory containing the checked path's config, if any.
+            Canonical map names independently resolve the manifest's config.
         ignore_config: Resolved ignore configuration.
         policy: Optional resolved token/severity policy.
         raw_codes_out: Optional mutable out-param collecting every issue code
@@ -670,8 +673,9 @@ def _collect_validator_results(
             )
         if raw_codes_out is not None:
             raw_codes_out.update(str(i.code) for i in (*result.errors, *result.warnings, *result.info))
-        if config_root is not None:
-            result = _filter_result_by_ignore(result, path, config_root, ignore_config)
+        # A mapped command name is authored in an external manifest, which can
+        # have its own config even when the checked Markdown source has none.
+        result = _filter_result_by_ignore(result, path, config_root, ignore_config)
         if name == "PluginStructureValidator":
             for issue in (*result.errors, *result.warnings, *result.info):
                 str(issue.code)
