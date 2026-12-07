@@ -21,6 +21,7 @@ from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
 from .adapters import PlatformAdapter, PlatformPluginDiscovery, PluginLayout, matches_file
 from .boundary.component_references import ComponentKind, ComponentReference, component_references_from_raw
+from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
 from .plugin_manifest import _load_plugin_json
 from .reporting import CIReporter, ConsoleReporter, FileResults, Reporter
@@ -1139,7 +1140,45 @@ def collect_validation_results(
                 else:
                     all_results[file_path] = list(validator_results)
 
+    _coalesce_command_map_names(all_results)
     return CheckRun(results=all_results, fixes=all_fixes)
+
+
+def _coalesce_command_map_names(results: FileResults) -> None:
+    """Keep one observation per authored map key after routing and all fixes.
+
+    Manifest and source entrypoints check the same key. This identity is
+    limited to those names; ordinary source findings retain their multiplicity.
+    """
+    seen: set[tuple[Path, str, str]] = set()
+    for groups in results.values():
+        for index, (name, result) in enumerate(groups):
+
+            def keep(issue: ValidationIssue) -> bool:
+                identity = command_map_name_identity(issue)
+                if identity is None:
+                    return True
+                if identity in seen:
+                    return False
+                seen.add(identity)
+                return True
+
+            errors = [issue for issue in result.errors if keep(issue)]
+            warnings = [issue for issue in result.warnings if keep(issue)]
+            info = [issue for issue in result.info if keep(issue)]
+            if (len(errors), len(warnings), len(info)) == (len(result.errors), len(result.warnings), len(result.info)):
+                continue
+            groups[index] = (
+                name,
+                result.model_copy(
+                    update={
+                        "passed": not errors if len(errors) != len(result.errors) else result.passed,
+                        "errors": errors,
+                        "warnings": warnings,
+                        "info": info,
+                    }
+                ),
+            )
 
 
 def _validate_path_with_fix_record(
