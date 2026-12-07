@@ -197,23 +197,31 @@ def check_claude_command_name(path: Path) -> list[ValidationIssue]:
     )
     issues: list[ValidationIssue] = []
     for parts in _command_name_parts(path, plugin):
-        name = ":".join(parts)
-        if local and any(_reserved_namespace(part) for part in parts):
-            message = (
-                "Claude Code does not load this command: its file or subfolder "
-                "uses the reserved anthropic-skills namespace"
-            )
-            suggestion = "Rename the command file or subfolder outside the anthropic-skills namespace"
-        elif _refused_name(name) or any(_refused_name(part) for part in parts):
-            message = (
-                f"Claude Code does not load command '{name}': its name contains "
-                f"refused characters or exceeds {MAX_RUNTIME_SKILL_NAME_CHARS} characters"
-            )
-            suggestion = "Rename the command file or subfolder to remove refused characters or shorten its name"
-        else:
-            continue
-        issues.append(_issue("CC002", "(file)", message, severity="error", suggestion=suggestion))
+        issues.extend(_command_name_issues(parts, local=local))
     return issues
+
+
+def check_claude_command_invocation_name(name: str) -> list[ValidationIssue]:
+    """Check a plugin command-map key without inventing a filesystem path."""
+    return _command_name_issues((name,), local=False)
+
+
+def _command_name_issues(parts: tuple[str, ...], *, local: bool) -> list[ValidationIssue]:
+    name = ":".join(parts)
+    if local and any(_reserved_namespace(part) for part in parts):
+        message = (
+            "Claude Code does not load this command: its file or subfolder uses the reserved anthropic-skills namespace"
+        )
+        suggestion = "Rename the command file or subfolder outside the anthropic-skills namespace"
+    elif _refused_name(name) or any(_refused_name(part) for part in parts):
+        message = (
+            f"Claude Code does not load command '{name}': its name contains "
+            f"refused characters or exceeds {MAX_RUNTIME_SKILL_NAME_CHARS} characters"
+        )
+        suggestion = "Rename the command file or map key to remove refused characters or shorten its name"
+    else:
+        return []
+    return [_issue("CC002", "(file)", message, severity="error", suggestion=suggestion)]
 
 
 @skilllint_rule(
