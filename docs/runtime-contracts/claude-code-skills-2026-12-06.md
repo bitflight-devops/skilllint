@@ -102,8 +102,9 @@ invent a namespace or total invocation length from absolute ancestry. NR001
 remains a Skilllint reference-resolution opinion, not a sourced Claude load
 error.
 
-Manifest inline command bodies and metadata overrides remain a separate
-validation boundary needing review. The source's flat-file/directory wording
+Manifest inline bodies, names and authored grants are covered by the
+[manifest command review](claude-code-manifest-commands-2026-12-07.md).
+Map-versus-frontmatter override precedence remains unresolved. The source's flat-file/directory wording
 does not establish recursive custom manifest directory semantics. Runtime
 prompt-size rejection includes substituted invocation arguments; raw file size
 alone does not establish that boundary. These limits prevent claiming complete

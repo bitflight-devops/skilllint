@@ -11,6 +11,45 @@ from pydantic import JsonValue, TypeAdapter, ValidationError
 ComponentKind = Literal["skills", "agents", "commands"]
 _COMPONENT_FIELD = TypeAdapter(str | list[JsonValue])
 _COMMAND_MAP = TypeAdapter(dict[str, JsonValue])
+_COMMAND_TOOLS = TypeAdapter(list[str])
+
+
+@dataclass(frozen=True)
+class ManifestCommand:
+    """A map entry's inline body and explicit preapproved tools.
+
+    File frontmatter remains with its file validator: the published command
+    map contract does not define precedence between overlapping declarations.
+    """
+
+    name: str
+    content: str | None
+    allowed_tools: tuple[str, ...]
+
+
+def manifest_commands_from_raw(value: object) -> tuple[ManifestCommand, ...]:
+    """Ingest map-owned command inputs without coercing invalid field shapes.
+
+    Manifest shape diagnostics belong to the manifest validator. A malformed
+    tool list does not hide a valid source/content selection or inline body.
+    """
+    try:
+        commands = _COMMAND_MAP.validate_python(value, strict=True)
+    except ValidationError:
+        return ()
+    entries: list[ManifestCommand] = []
+    for name, entry in commands.items():
+        if not isinstance(entry, dict) or ("source" in entry) == ("content" in entry):
+            continue
+        payload = entry.get("content") if "content" in entry else entry.get("source")
+        if not isinstance(payload, str):
+            continue
+        try:
+            tools = _COMMAND_TOOLS.validate_python(entry.get("allowedTools", []), strict=True)
+        except ValidationError:
+            tools = []
+        entries.append(ManifestCommand(name, payload if "content" in entry else None, tuple(tools)))
+    return tuple(entries)
 
 
 @dataclass(frozen=True)
