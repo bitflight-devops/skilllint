@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796590252395,
+  "lastUpdate": 1796639201420,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -671,6 +671,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 63.24,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "3e39e2f9dc34067ce6c4dfc61c983e4376e7b062",
+          "message": "Merge pull request #388 from bitflight-devops/fix/claude-manifest-command-contracts\n\nfix: lint Claude manifest command bodies and grants",
+          "timestamp": "2026-12-07T10:20:27Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/3e39e2f9dc34067ce6c4dfc61c983e4376e7b062"
+        },
+        "date": 1796639200711,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 17938.451,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 18481.892,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 18829.781,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 54.161,
             "unit": "files/s"
           }
         ]
