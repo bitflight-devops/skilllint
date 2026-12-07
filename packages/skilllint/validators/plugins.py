@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
+from skilllint.command_identity import command_map_name_identity
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.policy import IgnoreConfig, _is_suppressed, _resolve_ignore_config
 from skilllint.rule_registry import rule_reference
@@ -336,7 +337,14 @@ def _manifest_command_issues(path: Path) -> list[ValidationIssue]:
     return [
         issue
         for issue in check_claude_manifest_commands(path)
-        if config_root is None or not _is_suppressed(ignore_config, path, config_root, str(issue.code))
+        if config_root is None
+        or not _is_suppressed(
+            ignore_config,
+            path,
+            config_root,
+            str(issue.code),
+            follow_file_symlinks=command_map_name_identity(issue) is None,
+        )
     ]
 
 

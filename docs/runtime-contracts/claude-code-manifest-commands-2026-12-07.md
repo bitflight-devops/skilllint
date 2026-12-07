@@ -55,6 +55,9 @@ even when its frontmatter is missing or malformed.
 A map-key name finding uses the manifest's source-specific ignore config. A
 Markdown filename-specific CC002 suppression does not suppress a name authored
 in JSON. Filename-based commands still use their Markdown filename and config.
+For a manifest file symlink, name suppression matches the installed
+`plugin.json` path, preserving each plugin's policy rather than matching the
+shared target file. Directory aliases still resolve for config lookup.
 A well-shaped string source entry has a checkable key even when its file is
 missing or its path is invalid: independent path findings remain, and the name
 check does not imply the command loaded. Invalid source/content selection or
