@@ -658,7 +658,10 @@ def _matches_semantic_target(adapter: PlatformAdapter, target: Path, directory: 
     relative_target = target.relative_to(directory)
     return _matches_platform_path(adapter, target, directory) or (
         target.suffix == ".md"
-        and (target.name == "CLAUDE.md" or any(part in {"agents", "commands"} for part in relative_target.parts))
+        and (
+            target.name in {"CLAUDE.md", "SKILL.md"}
+            or any(part in {"agents", "commands"} for part in relative_target.parts)
+        )
     )
 
 
@@ -941,7 +944,11 @@ ViolationsToResultFn = Callable[[list[dict]], Any]
 def _ignore_path(path: Path) -> Path:
     """Return the concrete skill file for ignore matching when applicable."""
     skill_file = path / "SKILL.md"
-    return skill_file if path.is_dir() and skill_file.is_file() else path
+    return (
+        skill_file
+        if path.is_dir() and skill_file.is_file() and FileType.detect_file_type(path) != FileType.PLUGIN
+        else path
+    )
 
 
 def _normalize_parent_alias(path: Path) -> Path:

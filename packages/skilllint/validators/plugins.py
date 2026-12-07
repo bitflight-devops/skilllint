@@ -20,6 +20,7 @@ from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, inge
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.policy import IgnoreConfig, _is_suppressed, _resolve_ignore_config
 from skilllint.rule_registry import rule_reference
+from skilllint.rules.claude_manifest_commands import check_claude_manifest_commands
 from skilllint.rules.lk_series import check_lk004
 from skilllint.rules.pl_series import (
     _check_pl004_manifest_paths,
@@ -329,6 +330,16 @@ def _group_manifest_issues(issues: list[ValidationIssue]) -> dict[str, list[Vali
     return grouped
 
 
+def _manifest_command_issues(path: Path) -> list[ValidationIssue]:
+    """Apply source-scoped suppression when the checked target is a plugin root."""
+    ignore_config, config_root = _resolve_ignore_config(path, {})
+    return [
+        issue
+        for issue in check_claude_manifest_commands(path)
+        if config_root is None or not _is_suppressed(ignore_config, path, config_root, str(issue.code))
+    ]
+
+
 class PluginStructureValidator:
     """Validates plugin structure using claude CLI.
 
@@ -369,6 +380,10 @@ class PluginStructureValidator:
             errors.extend(local_issues["error"])
             warnings.extend(local_issues["warning"])
             info.extend(local_issues["info"])
+            command_issues = _group_manifest_issues(_manifest_command_issues(plugin_json_path))
+            errors.extend(command_issues["error"])
+            warnings.extend(command_issues["warning"])
+            info.extend(command_issues["info"])
             if any(issue.code == PL002 for issue in errors):
                 return ValidationResult(passed=False, errors=errors, warnings=warnings, info=info)
 

@@ -56,6 +56,7 @@ from typing import TYPE_CHECKING
 
 import msgspec
 
+from skilllint.boundary.component_references import command_source_references_from_raw
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
 from skilllint.rule_registry import _make_issue, skilllint_rule
 
@@ -466,6 +467,13 @@ def _check_manifest_component_shapes(manifest: dict[str, JsonValue], plugin_dir:
             if not valid:
                 expected = "a directory" if field == "skills" else "a Markdown file"
                 issues.append(_manifest_field_issue(field, expected))
+    # Unlike the top-level commands path form, a map's source names a file.
+    # https://code.claude.com/docs/en/plugins/manifest-reference.md#commands
+    issues.extend(
+        _manifest_field_issue(f"commands.{name}.source", "a Markdown file")
+        for name, reference in command_source_references_from_raw(manifest.get("commands")) or ()
+        if (plugin_dir / reference.relative_path).is_dir()
+    )
     return issues
 
 
