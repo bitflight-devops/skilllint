@@ -201,11 +201,12 @@ class ClaudeSkillFrontmatter(ClaudeCapabilityFrontmatter):
 
 
 class CommandFrontmatter(ClaudeCapabilityFrontmatter):
-    """Commands share skill metadata except the ignored name and paths keys.
+    """Shared command metadata, without imposing alias or paths field shapes.
 
     Source: https://code.claude.com/docs/en/skills.md#frontmatter-reference
-    The command's filename supplies its invocation name. Extra keys remain
-    available to author tooling and are not coerced into runtime fields.
+    Local legacy commands ignore name and paths. Context-specific CC rules
+    separately recognize plugin command aliases; extra values remain available
+    to author tooling and are not coerced into runtime fields by this model.
     """
 
 
