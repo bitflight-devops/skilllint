@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "skilllint/schemas/claude_code/v3.json",
   "title": "Claude Code Platform Schema v3",
-  "description": "Versioned Claude Code metadata catalog. Skill and legacy command fields reviewed against the 2026-12-06 skills guide; commands ignore name and paths. Executable validation belongs to the Claude profile and CC rules. Other file types retain their individually audited metadata.",
+  "description": "Versioned Claude Code metadata catalog. Skill and legacy command fields reviewed against the 2026-12-06 skills guide. Local .claude/commands files ignore name and paths; plugin command name aliases are handled by context-specific CC rules (2026-12-08 review). Executable validation belongs to the Claude profile and CC rules. Other file types retain their individually audited metadata.",
   "version": "3.0.0",
   "platform": "claude_code",
   "provenance": {
@@ -293,7 +293,7 @@
       }
     },
     "command": {
-      "description": "Optional skill metadata except name and paths, which Claude ignores. Invocation names come from filenames/subdirectories or manifest command-map keys.",
+      "description": "Shared optional command metadata. Local .claude/commands files ignore name and paths; plugin commands can supply name aliases. CC rules distinguish those contexts. Filename/subdirectory or manifest map names remain independently checkable. Plugin path activation is outside the alias review.",
       "fields": {
         "description": {
           "required": false,

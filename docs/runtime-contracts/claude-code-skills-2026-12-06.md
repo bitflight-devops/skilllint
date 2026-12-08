@@ -87,7 +87,7 @@ Explicit manifest skill registrations retain skill semantics even when their
 directories are beneath `commands/`; directory convention does not override
 that declared ownership. Legacy command files now share optional Claude metadata, listing, fork,
 permission, injection and embedded hook checks with skills. `name` and `paths`
-are ignored in commands and receive CC004 advisories; no portable name rule or
+are ignored in local legacy commands and receive CC004 advisories; no portable name rule or
 fixer rewrites those values. Valid tool lists and multiline text survive
 `--fix`; safe colon quoting remains available. Command invocation names come
 from the filename and colon-separated subdirectories, or from manifest map
@@ -101,6 +101,12 @@ Without a known root, command name checks inspect the basename and do not
 invent a namespace or total invocation length from absolute ancestry. NR001
 remains a Skilllint reference-resolution opinion, not a sourced Claude load
 error.
+
+The [plugin alias follow-up](claude-code-plugin-command-aliases-2026-12-08.md)
+corrects the earlier extension of the local ignored-`name` rule to plugin
+commands. Plugin command aliases are accepted; their refused names retain a
+fallback warning. Plugin `paths` activation and hybrid custom-directory skill
+profiles remain separate review boundaries.
 
 Manifest inline bodies, names and authored grants are covered by the
 [manifest command review](claude-code-manifest-commands-2026-12-07.md).
