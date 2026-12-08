@@ -93,6 +93,101 @@ def _plugin_root(path: Path) -> Path | None:
     return next((parent for parent in path.parents if (parent / ".claude-plugin" / "plugin.json").is_file()), None)
 
 
+def _registered_plugin_command_names(path: Path, plugin: Path, declaration: object) -> tuple[str, ...] | None:
+    """Return registered initial names, or None for conventional discovery."""
+    if isinstance(declaration, dict):
+        return tuple(
+            name
+            for name, reference in command_source_references_from_raw(declaration) or ()
+            if (target := reference.resolve_target(plugin)) is not None
+            and target == path
+            and target.is_file()
+            and target.suffix == ".md"
+        )
+    references = component_references_from_raw(declaration, "commands")
+    if references is None:
+        return None
+    if path.suffix != ".md" or not path.is_file() or not path.resolve().is_relative_to(plugin.resolve()):
+        return ()
+    names: list[str] = []
+    for reference in references:
+        target = reference.resolve_target(plugin)
+        # Match the existing flat commands resolver without globbing the
+        # entire directory again for each source being validated.
+        if target is not None and (path == target or (target.is_dir() and path.parent == target)):
+            names.append(path.stem)
+    return tuple(names)
+
+
+def _plugin_command_prefixes(path: Path) -> tuple[str, ...] | None:
+    """Identify plugin command ownership without promoting nested local files.
+
+    None means no plugin command registration. An empty tuple preserves that
+    ownership when the manifest supplies no usable authored plugin namespace.
+    """
+    path = Path(os.path.normpath(path.absolute()))
+    plugin = _plugin_root(path)
+    if plugin is None or (manifest := load_plugin_json(plugin)) is None:
+        return None
+    names = _registered_plugin_command_names(path, plugin, manifest.get("commands"))
+    if names is None:
+        if not path.is_relative_to(plugin / "commands") or any(
+            parent.name == ".claude" for parent in path.parents if parent != plugin and parent.is_relative_to(plugin)
+        ):
+            return None
+        names = (":".join(path.relative_to(plugin / "commands").with_suffix("").parts),)
+    if not names:
+        return None
+    plugin_name = manifest.get("name")
+    if not isinstance(plugin_name, str) or not plugin_name or _refused_name(plugin_name):
+        return ()
+    # An initial identity refused before alias processing cannot make a valid
+    # authored alias defective. Keep its own filename/map-key diagnostic.
+    prefixes = (
+        initial.rpartition(":")[0] + ":"
+        for name in names
+        if not _refused_plugin_alias(initial := f"{plugin_name}:{name}")
+    )
+    return tuple(dict.fromkeys(prefixes))
+
+
+def _check_plugin_command_alias(data: dict[str, YamlValue], prefixes: tuple[str, ...]) -> list[ValidationIssue]:
+    """Check a source alias independently of initial filename/map identities."""
+    name = data.get("name")
+    if not isinstance(name, str) or not name:
+        return []
+    # Prefix comparison also uses JavaScript code units: escaped pairs and
+    # literal astral characters name the same namespace. Refusal handles unpaired units.
+    name = name.encode("utf-16-le", errors="surrogatepass").decode("utf-16-le", errors="surrogatepass")
+    refused = _refused_plugin_alias(name) or (
+        bool(prefixes)
+        and all(_refused_plugin_alias(name if name.startswith(prefix) else prefix + name) for prefix in prefixes)
+    )
+    if not refused:
+        return []
+    return [
+        _issue(
+            "CC002",
+            "name",
+            f"Claude Code does not offer this plugin command alias because its name contains refused characters or exceeds {MAX_RUNTIME_SKILL_NAME_CHARS} UTF-16 code units including its namespace; the command retains its filename or map-key identity",
+        )
+    ]
+
+
+def _refused_plugin_alias(name: str) -> bool:
+    # Claude2.1.337 validates raw and displayed aliases with JavaScript String.length
+    # (UTF-16 code units, two bytes each). See the versioned contract and source inventory:
+    # docs/runtime-contracts/claude-code-plugin-command-aliases-2026-12-08.md
+    encoded = name.encode("utf-16-le", errors="surrogatepass")
+    try:
+        # YAML escapes may arrive as two Python surrogate characters. A valid
+        # pair is one astral character in JavaScript; an unpaired unit is refused.
+        normalized = encoded.decode("utf-16-le")
+    except UnicodeDecodeError:
+        return True
+    return _refused_name(normalized) or len(encoded) // 2 > MAX_RUNTIME_SKILL_NAME_CHARS
+
+
 def _local_skill_folder(path: Path) -> bool:
     # Normalize lexical .. spellings without resolving a skill-folder symlink:
     # its installed location, not its external target, establishes this source.
@@ -202,7 +297,7 @@ def check_claude_mapped_command_names(path: Path) -> list[ValidationIssue] | Non
 
 
 def check_claude_command_name(path: Path) -> list[ValidationIssue]:
-    """Check command filenames and map names without interpreting ignored metadata.
+    """Check initial command filenames/map names independently of any aliases.
 
     skills.md names command files from their relative path, with colons between
     subdirectories. Plugin manifest source maps replace that name with the map
@@ -276,9 +371,10 @@ def check_cc002(data: dict[str, YamlValue], path: Path) -> list[ValidationIssue]
 
     Command files instead use their filename and subfolders, or a plugin
     manifest source-map key. Refused command names prevent loading; the plugin
-    skill-folder sanitization exception does not apply. Their ignored name
-    metadata does not change the effective command name. Filename repairs
-    require an authored rename; --fix does not rename command files.
+    skill-folder sanitization exception does not apply. Local legacy commands
+    ignore name metadata; plugin command aliases do not rescue a refused
+    registered identity. Filename repairs require an authored rename; --fix
+    does not rename command files.
     """
     issues: list[ValidationIssue] = []
     plugin = _plugin_root(path)
@@ -365,17 +461,21 @@ def check_cc003(data: dict[str, YamlValue]) -> list[ValidationIssue]:
     platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": _SKILLS_URL + "#frontmatter-reference"},
 )
-def check_cc004(data: dict[str, YamlValue], *, command: bool = False) -> list[ValidationIssue]:
+def check_cc004(
+    data: dict[str, YamlValue], *, command: bool = False, plugin_command: bool = False
+) -> list[ValidationIssue]:
     """## CC004 — Ignored Claude Code frontmatter or possible spelling mistake
 
-    Claude Code ignores unknown top-level fields. Command files specifically
-    ignore name and paths: their filename supplies the invocation name and
-    path activation is available only to skill directories. Suggest an exact
-    supported field for a close spelling; unrelated custom fields remain untouched.
+    Claude Code ignores unknown top-level fields. Local legacy commands ignore
+    name and paths; plugin commands can use name aliases while retaining their
+    registered identity. Suggest an exact supported field for a close spelling;
+    unrelated custom fields remain untouched.
     """
     issues: list[ValidationIssue] = []
     aliases = {"tools": "allowed-tools", "disallowedTools": "disallowed-tools", "when-to-use": "when_to_use"}
     supported = CLAUDE_COMMAND_FIELDS if command else CLAUDE_SKILL_FIELDS
+    if command and plugin_command:
+        supported |= {"name"}
     for field in data.keys() - supported:
         if not isinstance(field, str):
             # CC001 reports Pydantic invalid_key diagnostics. Never treat a
@@ -634,15 +734,18 @@ def check_claude_skill(
     """Collect shared Claude metadata checks, plus file-kind loading rules."""
     from skilllint.rules.as_series import _check_as009  # noqa: PLC0415
 
+    plugin_prefixes = _plugin_command_prefixes(path) if command else None
     issues = [
         *check_cc001(data, command=command),
         *check_cc003(data),
-        *check_cc004(data, command=command),
+        *check_cc004(data, command=command, plugin_command=plugin_prefixes is not None),
         *check_cc005(data, body),
         *check_cc007(data),
     ]
     if command:
         issues.extend(check_claude_command_name(path))
+        if plugin_prefixes is not None:
+            issues.extend(_check_plugin_command_alias(data, plugin_prefixes))
         return issues
     issues.extend(check_cc002(data, path))
     issues.extend(check_cc006(data))

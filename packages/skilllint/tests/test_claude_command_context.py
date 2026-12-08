@@ -39,8 +39,14 @@ def test_command_context_preserves_metadata_and_body_checks(
 
     findings = [json.loads(line) for line in result.stdout.splitlines()]
     assert result.exit_code == 1, result.output
-    assert sorted(issue["code"] for issue in findings) == ["CB001", "CC004", "CC004"], findings
+    expected = [("CB001", "shell-command", "error"), ("CC004", "paths", "warning")]
+    if root_kind == "provider":
+        expected.append(("CC004", "name", "warning"))
+    assert sorted((issue["code"], issue["field"], issue["severity"]) for issue in findings) == sorted(expected), (
+        findings
+    )
     assert all(issue["platform"] == "claude-code" for issue in findings)
+    assert all(issue["source_location"]["path"] == str(command) for issue in findings)
 
 
 def test_agent_subfolder_named_commands_remains_an_agent(tmp_path: Path, cli_runner: CliRunner) -> None:

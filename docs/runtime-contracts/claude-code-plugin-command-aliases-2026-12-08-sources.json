@@ -1,0 +1,150 @@
+{
+  "review_date": "2026-12-08",
+  "reviewed_base_commit": "f1ba97a24c0b59311e6003a14bff6dc77a43c4a5",
+  "description": "Current official guide captures and separately identified published implementation evidence. No Claude session replay or authored command execution.",
+  "sources": [
+    {
+      "url": "https://code.claude.com/docs/en/plugins/manifest-reference.md",
+      "sha256": "e92215368409de675db0d77465d560670b2aac462d6534be2220aacbea65dec8",
+      "bytes": 44270,
+      "fetched_at": "2026-12-08T20:47:34.397901+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/components.md",
+      "sha256": "ccd47e35230b3b3711f2eecf3d3a87e0ad639889860ab9ae5a70f9ec142a6839",
+      "bytes": 39420,
+      "fetched_at": "2026-12-08T20:47:34.401514+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/skills.md",
+      "sha256": "6046d3f29f8cc8256360628eaa1f6720647ef7fbcf81060a0728543ef0a36385",
+      "bytes": 112260,
+      "fetched_at": "2026-12-08T20:47:34.229746+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/troubleshooting.md",
+      "sha256": "e268064d16062756971df4381ba2a8fa7225c2505c489f9a69914216a1746ac6",
+      "bytes": 101050,
+      "fetched_at": "2026-12-08T20:47:34.272190+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/errors.md",
+      "sha256": "817670b67e0899be31f0c2ef13138c6553301be1df57864ccb4a792649473dcc",
+      "bytes": 656945,
+      "fetched_at": "2026-12-08T20:48:25.352499+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/cli-reference.md",
+      "sha256": "12aeceb67029b1ad2bcc78f2490b9a6e992c07cf19bc34a87f97d5188521ed35",
+      "bytes": 71405,
+      "fetched_at": "2026-12-08T20:48:25.236770+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/loading.md",
+      "sha256": "7159bde8c585d5271f3eb33a7f95f18ff4ee6aef9e49b2a2327a313e08307806",
+      "bytes": 47950,
+      "fetched_at": "2026-12-08T20:48:25.431909+00:00"
+    }
+  ],
+  "published_implementation": {
+    "package": "@anthropic-ai/claude-code-linux-x64",
+    "version": "2.1.337",
+    "tarball_url": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.337.tgz",
+    "tarball_sha256": "707ad7e061a871d06bb8bc6ef2d0b8ea9b75402b106bfc31fae0b3e0806740e9",
+    "binary_path": "package/claude",
+    "binary_bytes": 428306920,
+    "binary_sha256": "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282",
+    "functions": [
+      {
+        "name": "V7o",
+        "start": 357863343,
+        "end_exclusive": 357863392,
+        "sha256": "401c217028ba8124333ce07cccd1941878eeb8fa6caeaeb1dfbc40bdf76f5d1c"
+      },
+      {
+        "name": "Vli",
+        "start": 357863392,
+        "end_exclusive": 357863761,
+        "sha256": "6dca9e829d7aa32174d82b00d7e6fe29c8fa1f7cbdc5f1f9712c42b4ec891495"
+      },
+      {
+        "name": "qli",
+        "start": 357863761,
+        "end_exclusive": 357864073,
+        "sha256": "9b170e7a380ce12d1c79526f8b7cd1d62edc2147318addec471c704409e8a409"
+      },
+      {
+        "name": "jin",
+        "start": 357864802,
+        "end_exclusive": 357866127,
+        "sha256": "dc38111b341d15e3cc54ba384128b3180d19104b56da4df9e5b182cadc614c11"
+      },
+      {
+        "name": "Hus",
+        "start": 361484183,
+        "end_exclusive": 361484843,
+        "sha256": "cd8630fbb24954a87edc830051f2e78bf6b2ab164e122609fa80e9e00288064d"
+      },
+      {
+        "name": "lKn",
+        "start": 361484843,
+        "end_exclusive": 361485047,
+        "sha256": "cbe284cd33e9afa5d97959646d8a8aa839c3ebdb0198868d171593f16d76a7ec"
+      },
+      {
+        "name": "nee",
+        "start": 361485277,
+        "end_exclusive": 361491062,
+        "sha256": "1eb6544e804660a849be9853de13dc1aab6638fc48ae0cdcc96fbda5d6df64eb"
+      },
+      {
+        "name": "QAe",
+        "start": 361491405,
+        "end_exclusive": 361494830,
+        "sha256": "509bae00e833428cd89d971b85c7812c757d059604b105f653b6de786ec9d78b"
+      },
+      {
+        "name": "pKn",
+        "start": 361495040,
+        "end_exclusive": 361497577,
+        "sha256": "843040374724a29cc9fd9928c1f1f598a4e164dc273ed28518c4384864da888a"
+      },
+      {
+        "name": "Upe",
+        "start": 360706392,
+        "end_exclusive": 360706438,
+        "sha256": "08f624d449421a702052052b612cb52007e27439683b1352f64a324cbb4a857d"
+      },
+      {
+        "name": "iXe",
+        "start": 347673838,
+        "end_exclusive": 347673903,
+        "sha256": "21f2989dad8c60d65215a67fd2c32dd4d57af74dcd7a14dd0bbd447a3f97234a"
+      },
+      {
+        "name": "zbl",
+        "start": 347673903,
+        "end_exclusive": 347674019,
+        "sha256": "8516c9fc33dff245b6bd0bdc037d871b89ba8db7d6f46989f4543b51bafe46ce"
+      },
+      {
+        "name": "qoe",
+        "start": 347669599,
+        "end_exclusive": 347669641,
+        "sha256": "61070f131b37c35fad030cd03970dc1507ef03a96905711b1abd3818cd0dab24"
+      },
+      {
+        "name": "gkr",
+        "start": 347669549,
+        "end_exclusive": 347669599,
+        "sha256": "417d6e9b6b68809fcf5f75615e6ade922dbf7d04414e746652803ac79bd0c04f"
+      },
+      {
+        "name": "q$ constant",
+        "start": 347669501,
+        "end_exclusive": 347669507,
+        "sha256": "3b1eeece28c50c173f221ab52a428622768a91507ceb0a8f36d63b9aa67183da"
+      }
+    ]
+  }
+}
