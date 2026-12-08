@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796639201420,
+  "lastUpdate": 1796765482455,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -713,6 +713,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 54.161,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "b973896a8943eabb605e1177b3df353e4fb57ac6",
+          "message": "Merge pull request #390 from bitflight-devops/fix/claude-plugin-command-alias\n\nfix: recognize Claude plugin command aliases",
+          "timestamp": "2026-12-08T21:24:29Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/b973896a8943eabb605e1177b3df353e4fb57ac6"
+        },
+        "date": 1796765481785,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 28719.795,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 28997.56,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 29511.909,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 34.52,
             "unit": "files/s"
           }
         ]
