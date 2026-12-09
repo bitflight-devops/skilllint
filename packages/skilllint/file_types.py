@@ -11,6 +11,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from skilllint.boundary.component_references import component_references_from_raw
+from skilllint.claude_command_context import plugin_command_context
 from skilllint.frontmatter_core import FRONTMATTER_EXEMPT_FILENAMES
 from skilllint.plugin_manifest import load_plugin_json
 
@@ -48,7 +49,7 @@ class FileType(StrEnum):
     @staticmethod
     def _capability_file_type(path: Path) -> FileType | None:
         """Return a manifest-declared or conventional Claude command type."""
-        if path.suffix != ".md" or path.is_dir():
+        if path.suffix.lower() != ".md" or path.is_dir():
             return None
         for plugin_root in (path, *path.parents):
             if not (plugin_root / ".claude-plugin" / "plugin.json").is_file():
@@ -58,14 +59,20 @@ class FileType(StrEnum):
                 continue
             if FileType._registered_skill_file(path, plugin_root, manifest.get("skills")):
                 return FileType.SKILL
-            for field_name, file_type in (("agents", FileType.AGENT), ("commands", FileType.COMMAND)):
-                named_command = field_name == "commands" and isinstance(manifest.get(field_name), dict)
-                kind = "commands" if field_name == "commands" else "agents"
-                for reference in component_references_from_raw(manifest.get(field_name), kind) or ():
-                    target = reference.resolve_target(plugin_root)
-                    resolved = FileType._referenced_file_type(path, target, file_type, named_command=named_command)
-                    if resolved is not None:
-                        return resolved
+            agent_references = (
+                component_references_from_raw(manifest.get("agents"), "agents") if path.suffix == ".md" else None
+            )
+            for reference in agent_references or ():
+                target = reference.resolve_target(plugin_root)
+                resolved = FileType._referenced_file_type(path, target, FileType.AGENT, named_command=False)
+                if resolved is not None:
+                    return resolved
+            context = plugin_command_context(path)
+            if context is not None:
+                if path.name == "SKILL.md" and any(target.role == "directory-skill" for target in context.targets):
+                    return FileType.SKILL
+                return FileType.COMMAND
+            break
         return FileType.COMMAND if FileType._is_conventional_command(path) else None
 
     @staticmethod

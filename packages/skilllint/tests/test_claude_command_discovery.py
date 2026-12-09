@@ -168,7 +168,7 @@ def test_command_named_skill_file_does_not_hide_nested_commands(
 def test_direct_command_directory_with_skill_filename_keeps_siblings(
     tmp_path: Path, cli_runner: CliRunner, root_kind: str, platform: str | None, filter_type: str | None
 ) -> None:
-    """An explicitly scanned command subtree reads every command despite a SKILL.md basename."""
+    """Plugin capabilities prune support; local command directories keep each file."""
     root = tmp_path / (".claude" if root_kind == "provider" else root_kind)
     directory = root / "commands" / "db"
     skill_named = directory / "SKILL.md"
@@ -191,12 +191,18 @@ def test_direct_command_directory_with_skill_filename_keeps_siblings(
 
     result = cli_runner.invoke(app, args)
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == (0 if root_kind == "plugin" and platform == "claude-code" else 1), result.output
     report = json.loads(result.stdout)
-    assert {file["path"] for file in report["files"]} == {str(skill_named), str(broken), str(nested)}
+    assert {file["path"] for file in report["files"]} == (
+        {str(skill_named)} if root_kind == "plugin" else {str(skill_named), str(broken), str(nested)}
+    )
     issues = [issue for file in report["files"] for validator in file["validators"] for issue in validator["issues"]]
-    assert [issue["code"] for issue in issues] == ["CB001", "CB001"]
-    assert all(issue["platform"] == "claude-code" for issue in issues)
+    expected = (
+        ([] if platform == "claude-code" else [("AS001", "agentskills"), ("FM003", "agentskills")])
+        if root_kind == "plugin"
+        else [("CB001", "claude-code"), ("CB001", "claude-code")]
+    )
+    assert sorted((issue["code"], issue["platform"]) for issue in issues) == expected
 
 
 @pytest.mark.parametrize(
