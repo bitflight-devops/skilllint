@@ -1,0 +1,264 @@
+{
+  "review_date": "2026-12-09",
+  "reviewed_base_commit": "c7eb166626f683e349219904358f689d090fc62e",
+  "description": "Refreshed official guides and separately identified pinned published implementation evidence. No live Claude session or authored command execution.",
+  "sources": [
+    {
+      "url": "https://code.claude.com/docs/en/plugins/manifest-reference.md",
+      "sha256": "e92215368409de675db0d77465d560670b2aac462d6534be2220aacbea65dec8",
+      "bytes": 44270,
+      "fetched_at": "2026-12-09T09:42:33.755921+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/components.md",
+      "sha256": "ccd47e35230b3b3711f2eecf3d3a87e0ad639889860ab9ae5a70f9ec142a6839",
+      "bytes": 39420,
+      "fetched_at": "2026-12-09T09:42:25.594628+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/skills.md",
+      "sha256": "6046d3f29f8cc8256360628eaa1f6720647ef7fbcf81060a0728543ef0a36385",
+      "bytes": 112260,
+      "fetched_at": "2026-12-09T09:42:25.601680+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/troubleshooting.md",
+      "sha256": "e268064d16062756971df4381ba2a8fa7225c2505c489f9a69914216a1746ac6",
+      "bytes": 101050,
+      "fetched_at": "2026-12-09T09:42:25.601503+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/errors.md",
+      "sha256": "817670b67e0899be31f0c2ef13138c6553301be1df57864ccb4a792649473dcc",
+      "bytes": 656945,
+      "fetched_at": "2026-12-09T09:42:33.798673+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/cli-reference.md",
+      "sha256": "12aeceb67029b1ad2bcc78f2490b9a6e992c07cf19bc34a87f97d5188521ed35",
+      "bytes": 71405,
+      "fetched_at": "2026-12-09T09:42:33.483472+00:00"
+    },
+    {
+      "url": "https://code.claude.com/docs/en/plugins/loading.md",
+      "sha256": "7159bde8c585d5271f3eb33a7f95f18ff4ee6aef9e49b2a2327a313e08307806",
+      "bytes": 47950,
+      "fetched_at": "2026-12-09T09:42:33.389526+00:00"
+    }
+  ],
+  "published_implementation": {
+    "package": "@anthropic-ai/claude-code-linux-x64",
+    "version": "2.1.337",
+    "tarball_url": "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.337.tgz",
+    "tarball_sha256": "707ad7e061a871d06bb8bc6ef2d0b8ea9b75402b106bfc31fae0b3e0806740e9",
+    "binary_path": "package/claude",
+    "binary_bytes": 428306920,
+    "binary_sha256": "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282",
+    "functions": [
+      {
+        "name": "V7o",
+        "start": 357863343,
+        "end_exclusive": 357863392,
+        "sha256": "401c217028ba8124333ce07cccd1941878eeb8fa6caeaeb1dfbc40bdf76f5d1c"
+      },
+      {
+        "name": "Vli",
+        "start": 357863392,
+        "end_exclusive": 357863761,
+        "sha256": "6dca9e829d7aa32174d82b00d7e6fe29c8fa1f7cbdc5f1f9712c42b4ec891495"
+      },
+      {
+        "name": "qli",
+        "start": 357863761,
+        "end_exclusive": 357864073,
+        "sha256": "9b170e7a380ce12d1c79526f8b7cd1d62edc2147318addec471c704409e8a409"
+      },
+      {
+        "name": "jin",
+        "start": 357864802,
+        "end_exclusive": 357866127,
+        "sha256": "dc38111b341d15e3cc54ba384128b3180d19104b56da4df9e5b182cadc614c11"
+      },
+      {
+        "name": "Hus",
+        "start": 361484183,
+        "end_exclusive": 361484843,
+        "sha256": "cd8630fbb24954a87edc830051f2e78bf6b2ab164e122609fa80e9e00288064d"
+      },
+      {
+        "name": "lKn",
+        "start": 361484843,
+        "end_exclusive": 361485047,
+        "sha256": "cbe284cd33e9afa5d97959646d8a8aa839c3ebdb0198868d171593f16d76a7ec"
+      },
+      {
+        "name": "nee",
+        "start": 361485277,
+        "end_exclusive": 361491062,
+        "sha256": "1eb6544e804660a849be9853de13dc1aab6638fc48ae0cdcc96fbda5d6df64eb"
+      },
+      {
+        "name": "QAe",
+        "start": 361491405,
+        "end_exclusive": 361494830,
+        "sha256": "509bae00e833428cd89d971b85c7812c757d059604b105f653b6de786ec9d78b"
+      },
+      {
+        "name": "pKn",
+        "start": 361495040,
+        "end_exclusive": 361497577,
+        "sha256": "843040374724a29cc9fd9928c1f1f598a4e164dc273ed28518c4384864da888a"
+      },
+      {
+        "name": "Upe",
+        "start": 360706392,
+        "end_exclusive": 360706438,
+        "sha256": "08f624d449421a702052052b612cb52007e27439683b1352f64a324cbb4a857d"
+      },
+      {
+        "name": "iXe",
+        "start": 347673838,
+        "end_exclusive": 347673903,
+        "sha256": "21f2989dad8c60d65215a67fd2c32dd4d57af74dcd7a14dd0bbd447a3f97234a"
+      },
+      {
+        "name": "zbl",
+        "start": 347673903,
+        "end_exclusive": 347674019,
+        "sha256": "8516c9fc33dff245b6bd0bdc037d871b89ba8db7d6f46989f4543b51bafe46ce"
+      },
+      {
+        "name": "qoe",
+        "start": 347669599,
+        "end_exclusive": 347669641,
+        "sha256": "61070f131b37c35fad030cd03970dc1507ef03a96905711b1abd3818cd0dab24"
+      },
+      {
+        "name": "gkr",
+        "start": 347669549,
+        "end_exclusive": 347669599,
+        "sha256": "417d6e9b6b68809fcf5f75615e6ade922dbf7d04414e746652803ac79bd0c04f"
+      },
+      {
+        "name": "q$ constant",
+        "start": 347669501,
+        "end_exclusive": 347669507,
+        "sha256": "3b1eeece28c50c173f221ab52a428622768a91507ceb0a8f36d63b9aa67183da"
+      },
+      {
+        "name": "Eet",
+        "start": 353862659,
+        "end_exclusive": 353863058,
+        "sha256": "b29ab1d0be4432c79db0f0c351491e7a86a7e91a1927d92fb1f54d570a311f50"
+      },
+      {
+        "name": "STt",
+        "start": 361500995,
+        "end_exclusive": 361501396,
+        "sha256": "ac2cc946c829574b8e59e75350537ca2b85d43763f3b87e55f49ec872e3daef6"
+      },
+      {
+        "name": "bKo",
+        "start": 364951420,
+        "end_exclusive": 364955869,
+        "sha256": "c9dd36f73f2e778fe14386cd4504998100a430f86162acac5a06dc95f427b857"
+      },
+      {
+        "name": "hKo",
+        "start": 364965669,
+        "end_exclusive": 364966427,
+        "sha256": "20217a24006bb72af4c41e350409c8192119ac0bbac27f3e1c47eaa622fe2d45"
+      },
+      {
+        "name": "_ri",
+        "start": 364935620,
+        "end_exclusive": 364936701,
+        "sha256": "6cd2b86d484b1badb852338cfc27e0e33c4d7abbc1b94a4ca67dcd4bf910087b"
+      },
+      {
+        "name": "Pqi",
+        "start": 364948928,
+        "end_exclusive": 364950186,
+        "sha256": "57b0d21b00f37bb6d8f320035b33c5db1cf4a098bc527e03317ffd589b75d93b"
+      },
+      {
+        "name": "Yrn",
+        "start": 364936701,
+        "end_exclusive": 364940129,
+        "sha256": "8b4737190b3352350802bf8874a504822af756d3b0bb7265ec583bb4f97e8784"
+      },
+      {
+        "name": "gEs",
+        "start": 362028601,
+        "end_exclusive": 362029602,
+        "sha256": "0139b4c9eb1caa5a7ffae1444db285ba0be1ec6edd3d4c9bfcc075705e3c46db"
+      },
+      {
+        "name": "Yli",
+        "start": 357864073,
+        "end_exclusive": 357864259,
+        "sha256": "385d35a8412692d56278ce5f484ffde4e366cf1a9417269cead24bfd3267bc0c"
+      },
+      {
+        "name": "Bid",
+        "start": 361482796,
+        "end_exclusive": 361483708,
+        "sha256": "19c02218cb2d5f226acd0d18a243497241fcd6dc8bc1974eaba701f803e17a90"
+      },
+      {
+        "name": "kTt",
+        "start": 361483708,
+        "end_exclusive": 361483950,
+        "sha256": "1cb6b9ffe660a805be5139b54e3b80f06cbc3b2042279ee67254f2cd4ff71178"
+      },
+      {
+        "name": "SEs",
+        "start": 362030432,
+        "end_exclusive": 362031782,
+        "sha256": "2e1a3ed16936d91a9c4029eb2c17046be43c243f5dc53a33f7ccfabea2e14d16"
+      },
+      {
+        "name": "I6e",
+        "start": 364951262,
+        "end_exclusive": 364951420,
+        "sha256": "ce13b836b9227767cd14bfc3368405ed8290c76acffb71849aa85437101ee3b7"
+      },
+      {
+        "name": "bit-module",
+        "start": 347847391,
+        "end_exclusive": 347847969,
+        "sha256": "ae954d286abec8eaaad0a09fc0a1e30699fce143ff3fbd8df09c5991b96c24d8"
+      },
+      {
+        "name": "EM",
+        "start": 347847111,
+        "end_exclusive": 347847148,
+        "sha256": "de1b7d48ee0990e1807ea04cd9cae68742aa8eb9920b26116a9eab385b2f8be9"
+      },
+      {
+        "name": "jk",
+        "start": 347448499,
+        "end_exclusive": 347448614,
+        "sha256": "66f9deb6ba4b0924a9003704dc3b3c797836f495ce7edcd508bc79deb31f3877"
+      },
+      {
+        "name": "Rf",
+        "start": 347429340,
+        "end_exclusive": 347429426,
+        "sha256": "52d658757bc8b81767a485bfb3cc7cb919aa698b28a822ae621ad18410983c62"
+      },
+      {
+        "name": "walker-exclusions",
+        "start": 357835307,
+        "end_exclusive": 357835494,
+        "sha256": "6e7cd4c43abd7411cc6f95158ac8ca95aff53ac26fc3e50bdbc54e39c182839a"
+      },
+      {
+        "name": "hF",
+        "start": 347983632,
+        "end_exclusive": 347983879,
+        "sha256": "59484932170e73bdfbeea8ed74ab84d1c39748fd143641eb1a93e0a3f67070f2"
+      }
+    ]
+  }
+}

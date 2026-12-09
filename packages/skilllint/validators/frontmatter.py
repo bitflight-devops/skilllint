@@ -18,6 +18,7 @@ from ruamel.yaml import YAMLError
 
 from skilllint.adapters import PlatformPluginDiscovery, load_adapters
 from skilllint.boundary.plugin_level_config_ingest import ingest_plugin_component_paths
+from skilllint.claude_command_context import plugin_command_directory_skill
 from skilllint.file_types import FileType
 from skilllint.frontmatter_core import (
     AgentFrontmatter,
@@ -43,6 +44,7 @@ from skilllint.rules.ag_series import check_ag001, check_ag002, check_ag003
 from skilllint.rules.cc_skill_series import (
     check_cc002,
     check_claude_mapped_command_names,
+    check_claude_shared_directory_command_names,
     check_claude_skill,
     claude_skill_folder_repair,
 )
@@ -466,11 +468,12 @@ def _with_frontmatter_locations(
 
 
 class ClaudeCommandMapNameValidator:
-    """Check a source's mapped command role independently of its metadata role."""
+    """Check independent registered command identities beside skill metadata."""
 
     def validate(self, path: Path) -> ValidationResult:
         """Keep skill/agent metadata ownership while locating command-map names."""
         issues = check_claude_mapped_command_names(path) or []
+        issues.extend(check_claude_shared_directory_command_names(path))
         return ValidationResult(passed=not issues, errors=issues, warnings=[], info=[])
 
     def can_fix(self) -> bool:
@@ -1010,7 +1013,7 @@ class NameFormatValidator:
             ValidationResult with errors for invalid name format
         """
         file_type = FileType.detect_file_type(path)
-        if file_type == FileType.COMMAND:
+        if file_type == FileType.COMMAND or plugin_command_directory_skill(path) is not None:
             # Claude command invocation is derived from its filename. The
             # ignored frontmatter name must not become a portable name error.
             return ValidationResult(passed=True, errors=[], warnings=[], info=[])
@@ -1097,7 +1100,7 @@ class NameFormatValidator:
         """
         self.moved_to = None
         file_type = FileType.detect_file_type(path)
-        if file_type == FileType.COMMAND:
+        if file_type == FileType.COMMAND or plugin_command_directory_skill(path) is not None:
             return []
         if self.platform in {"claude-code", "claude_code"} and file_type == FileType.SKILL:
             return self._fix_claude_folder(path)

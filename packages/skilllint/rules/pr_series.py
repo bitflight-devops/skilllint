@@ -15,7 +15,13 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from skilllint.boundary.component_references import ComponentKind, ComponentReference, component_references_from_raw
+from skilllint.boundary.component_references import (
+    CommandReference,
+    ComponentKind,
+    ComponentReference,
+    command_references_from_raw,
+    component_references_from_raw,
+)
 from skilllint.frontmatter_core import FRONTMATTER_EXEMPT_FILENAMES
 from skilllint.rule_registry import _make_issue, skilllint_rule
 
@@ -69,7 +75,8 @@ def find_actual_capabilities(plugin_dir: Path) -> tuple[set[Path], set[Path], se
     if commands_dir.is_dir():
         actual_commands = {
             relative
-            for f in commands_dir.rglob("*.md")
+            for target in CommandReference(ComponentReference("./commands")).resolve(plugin_dir).targets
+            for f in (target.path,)
             if f.is_file() and f.name not in FRONTMATTER_EXEMPT_FILENAMES
             if (relative := _contained_lexical_relative(f, plugin_dir)) is not None
         }
@@ -93,6 +100,14 @@ def _component_paths(manifest: dict[str, YamlValue], plugin_dir: Path, field: Co
 
 def _registered_component_files(manifest: dict[str, YamlValue], plugin_dir: Path, field: ComponentKind) -> set[Path]:
     registered: set[Path] = set()
+    if field == "commands":
+        return {
+            relative
+            for reference in command_references_from_raw(manifest.get("commands")) or ()
+            for target in reference.resolve(plugin_dir).targets
+            if target.path.name not in FRONTMATTER_EXEMPT_FILENAMES
+            if (relative := _contained_lexical_relative(target.path, plugin_dir)) is not None
+        }
     for reference in component_references_from_raw(manifest.get(field), field) or ():
         registered.update(
             relative
@@ -274,8 +289,9 @@ def check_pr002(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
             code="PR002",
             suggestion=f"Remove from plugin.json or create {ref}",
         )
-        for ref in _component_paths(manifest, plugin_dir, "commands")
-        if not ComponentReference(str(ref)).resolve(plugin_dir, "commands").valid
+        for reference in command_references_from_raw(manifest.get("commands")) or ()
+        for ref in (reference.source.relative_path,)
+        if not reference.resolve(plugin_dir).valid
     )
 
     return issues
@@ -293,20 +309,19 @@ def check_pr002(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
     platforms=["claude-code"],
     authority={
         "origin": "code.claude.com",
-        "reference": "https://code.claude.com/docs/en/plugins-reference.md#component-path-fields",
+        "reference": "https://code.claude.com/docs/en/plugins/manifest-reference.md#commands",
     },
 )
 def check_pr005(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[ValidationIssue]:
     """## PR005 — Registered command path is a skill directory
 
     A path listed in the ``commands`` array of ``plugin.json`` resolves to a
-    directory that contains a ``SKILL.md`` file.  Per
-    code.claude.com/docs/en/plugins-reference, ``commands`` accepts "custom
-    flat .md skill files or directories", so this is valid configuration, not
-    a load-blocking error.  Listing it under ``commands`` instead of
-    ``skills`` does forgo skill-only features (e.g. supporting files) that
-    code.claude.com/docs/en/skills gives as the reason skills are recommended
-    over commands.
+    directory that contains a ``SKILL.md`` file. The manifest reference's
+    commands section accepts Markdown files and directories, so this is valid configuration, not
+    a load-blocking error. The pinned Claude2.1.337 loader recognizes the
+    capability folder but keeps command rendering mode: it omits the skill
+    base-directory prefix and CLAUDE_SKILL_DIR substitution. See the versioned
+    command-directory review for the implementation evidence and its limits.
 
     **Source:** ``PluginRegistrationValidator.validate`` in
     ``validators/plugins.py`` — checks whether each registered command path is a
@@ -338,13 +353,15 @@ def check_pr005(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
             severity="info",
             message=(
                 f"Registered command '{ref}' is a skill directory (contains SKILL.md). "
-                f"Consider listing it under 'skills' instead of 'commands' — skills support "
-                f"features (e.g. supporting files) that commands do not."
+                f"Consider listing it under 'skills' instead of 'commands' to enable the skill "
+                f"base-directory prefix and CLAUDE_SKILL_DIR substitution."
             ),
             code="PR005",
             suggestion=f"Move '{ref}' from the 'commands' array to the 'skills' array in plugin.json",
         )
-        for ref in _component_paths(manifest, plugin_dir, "commands")
+        for reference in command_references_from_raw(manifest.get("commands")) or ()
+        if reference.map_name is None
+        for ref in (reference.source.relative_path,)
         if (plugin_dir / ref).is_dir() and (plugin_dir / ref / "SKILL.md").exists()
     ]
 

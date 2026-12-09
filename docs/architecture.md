@@ -45,6 +45,14 @@ An explicit platform selects a registered `PlatformAdapter`; explicit-platform
 validation is validation-only and does not apply fixes. Discovery selects
 paths; an adapter does not replace the core validators.
 
+Claude plugin command registrations retain their file/map/directory form in
+`boundary/component_references.py`. Its command resolver selects directory
+capabilities and prunes support files; `claude_command_context.py` shares actual
+registration ownership with direct-source validation. Canonical directory
+`SKILL.md` files keep their portable role while Claude's native metadata profile
+uses the command-directory behaviors. The [versioned review](runtime-contracts/claude-code-command-directories-2026-12-09.md)
+records the implementation evidence and activation limits.
+
 ## Adapters and the extension seam
 
 `PlatformAdapter` in `packages/skilllint/adapters/protocol.py` is a structural
