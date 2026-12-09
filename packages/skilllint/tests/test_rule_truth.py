@@ -9,7 +9,7 @@ Justified errors (genuine schema violations):
 
 Downgraded to warning (runtime-accepted patterns):
   FM004 — multiline YAML accepted by runtime
-  FM007 — tools field as YAML array accepted by runtime
+  FM007 — Claude agent tools as a YAML array is a style warning
 
 """
 
@@ -73,11 +73,13 @@ class TestRuleTruthClassification:
         Rationale: Claude Code runtime accepts YAML arrays for tools field.
         This is a format preference, not a hard requirement.
         """
-        skill_md = tmp_path / "SKILL.md"
-        skill_md.write_text(
+        agent = tmp_path / "agents/demo.md"
+        agent.parent.mkdir()
+        agent.write_text(
             dedent("""\
             ---
-            description: Test skill with YAML array tools
+            name: demo
+            description: Test agent with YAML array tools
             tools:
               - Read
               - Write
@@ -89,7 +91,7 @@ class TestRuleTruthClassification:
         )
 
         validator = FrontmatterValidator()
-        result = validator.validate(skill_md)
+        result = validator.validate(agent)
 
         fm007 = _find_issue_by_code(result, FM007)
         assert fm007 is not None, "Expected FM007 violation for YAML array tools"
@@ -102,8 +104,8 @@ class TestRuleTruthClassification:
     def test_fm003_missing_frontmatter_is_error(self, tmp_path: Path) -> None:
         """FM003 (no frontmatter) should have severity 'error'.
 
-        Rationale: Agents/skills/commands genuinely require frontmatter
-        to function. This is a schema requirement.
+        Rationale: The portable Agent Skills schema requires frontmatter.
+        Claude runtime profiles have their own optional-field behavior.
         """
         skill_md = tmp_path / "SKILL.md"
         skill_md.write_text(
@@ -189,11 +191,13 @@ class TestRuleTruthDoesNotRegress:
 
         The severity downgrade means FM007 is a warning, not a failure.
         """
-        skill_md = tmp_path / "SKILL.md"
-        skill_md.write_text(
+        agent = tmp_path / "agents/demo.md"
+        agent.parent.mkdir()
+        agent.write_text(
             dedent("""\
             ---
-            description: A valid skill with array tools
+            name: demo
+            description: A valid agent with array tools
             tools:
               - Read
               - Write
@@ -204,9 +208,12 @@ class TestRuleTruthDoesNotRegress:
         )
 
         validator = FrontmatterValidator()
-        result = validator.validate(skill_md)
+        result = validator.validate(agent)
 
-        # Should pass because FM007 is now a warning
+        fm007 = _find_issue_by_code(result, FM007)
+        assert fm007 is not None
+        assert fm007.platform == "claude-code"
+        # The runtime-accepted agent form remains non-blocking.
         assert result.passed is True, "Validation should pass when only FM007 warning is present"
 
 
@@ -236,12 +243,11 @@ class TestSeverityRoutingIntegration:
 
         The file should pass validation because warnings don't block.
         """
-        # The directory must match the name field: FM010 grades a mismatch as an
-        # error, which would mask the FM004/FM007 severities under test.
-        skill_dir = tmp_path / "integration-test-skill"
-        skill_dir.mkdir()
-        skill_md = skill_dir / "SKILL.md"
-        skill_md.write_text(
+        # FM007 is a Claude agent style check, distinct from the portable
+        # allowed-tools string constraint on SKILL.md.
+        agent = tmp_path / "agents/integration-test.md"
+        agent.parent.mkdir()
+        agent.write_text(
             dedent("""\
             ---
             name: integration-test-skill
@@ -261,7 +267,7 @@ class TestSeverityRoutingIntegration:
         )
 
         validator = FrontmatterValidator()
-        result = validator.validate(skill_md)
+        result = validator.validate(agent)
 
         # Should pass because FM004/FM007 are warnings
         assert result.passed is True, "Validation should pass when only FM004/FM007 warnings are present"

@@ -1,13 +1,12 @@
-"""HK-series hooks validation rules (HK001-HK005).
+"""HK-series hooks validation rules (HK001-HK006).
 
-HK001-HK005 detection lives here.  ``HookValidator`` in ``validators/hooks.py``
+HK001-HK006 detection lives here.  ``HookValidator`` in ``validators/hooks.py``
 is a thin wrapper that calls these functions and packages the result; it
 retains the auto-fix, which mutates the filesystem and is a validator concern
 rather than a rule concern.
 
-Detection needs a parsed ``hooks.json`` (and, for HK004/HK005, the filesystem)
-rather than frontmatter, so each signature states the input the rule actually
-reads instead of a uniform frontmatter triple.
+Detection reads the hook mapping from hooks.json or frontmatter (and, for
+HK004/HK005, the filesystem), so signatures state the input each rule reads.
 
 Rule IDs and default severities:
     +-------+-----------------------------------------------------------+-----------+
@@ -18,6 +17,7 @@ Rule IDs and default severities:
     | HK003 | Invalid hook entry structure                               | error     |
     | HK004 | Hook script referenced but not found                      | error     |
     | HK005 | Hook script exists but is not executable                  | warning   |
+    | HK006 | Hook configuration is ignored or unsupported             | warning   |
     +-------+-----------------------------------------------------------+-----------+
 
 Import note: ValidationIssue comes from the dependency-light ``models`` module,
@@ -27,8 +27,11 @@ so this rule module does not depend on the legacy validation/CLI module.
 from __future__ import annotations
 
 import os
+import re
+import shlex
+from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from skilllint.boundary.hooks_json_ingest import HooksJsonDefect, ingest_hooks_json
 from skilllint.rule_registry import _make_issue, skilllint_rule
@@ -45,16 +48,16 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 # Rule data for HK002: the event names Claude Code dispatches hooks for.
-# Source: .claude/vendor/sources/hooks-2026-09-04-0550.md, "Hook events" (level-3
-# headings). Provenance claim HK002.valid_event_types. Verified via
-# scripts/refresh_claim_values.py -- PreModelSwitch and PostModelSwitch were
-# added upstream between the 2026-08-28 and 2026-09-04 captures.
+# Source: https://code.claude.com/docs/en/hooks.md#hook-events, retrieved
+# 2026-12-06. PreSkillShellCommand requires Claude Code v2.1.332 or later.
+# Provenance claim HK002.valid_event_types; refreshed by refresh_claim_values.py.
 VALID_EVENT_TYPES: frozenset[str] = frozenset({
     "SessionStart",
     "Setup",
     "InstructionsLoaded",
     "UserPromptSubmit",
     "UserPromptExpansion",
+    "PreSkillShellCommand",
     "PreToolUse",
     "PermissionRequest",
     "PermissionDenied",
@@ -100,6 +103,83 @@ _REQUIRED_FIELDS_BY_HOOK_TYPE: dict[str, tuple[str, ...]] = {
     "agent": ("prompt",),
     "mcp_tool": ("server", "tool"),
 }
+
+# Claude Code hooks reference, "Common fields", "Command hook fields", "HTTP
+# hook fields", "MCP tool hook fields", and "Prompt hook configuration":
+# https://code.claude.com/docs/en/hooks.md#hook-handler-fields
+# No numeric range is imposed: the reference defines seconds, not a bound.
+_COMMON_FIELDS = frozenset({"type", "if", "timeout", "statusMessage", "once"})
+_FIELDS_BY_HOOK_TYPE: dict[str, frozenset[str]] = {
+    "command": frozenset({"command", "args", "async", "asyncRewake", "shell", "onFailure"}),
+    "http": frozenset({"url", "headers", "allowedEnvVars", "onFailure"}),
+    "mcp_tool": frozenset({"server", "tool", "input", "onFailure"}),
+    "prompt": frozenset({"prompt", "model", "continueOnBlock"}),
+    "agent": frozenset({"prompt", "model"}),
+}
+_STRING_FIELDS = frozenset({"command", "url", "prompt", "server", "tool", "model", "if", "statusMessage"})
+_BOOLEAN_FIELDS = frozenset({"async", "asyncRewake", "once", "continueOnBlock"})
+_STRING_LIST_FIELDS = frozenset({"args", "allowedEnvVars"})
+_ENUM_FIELDS: dict[str, frozenset[str]] = {
+    "shell": frozenset({"bash", "powershell"}),
+    "onFailure": frozenset({"continue", "block"}),
+}
+_KNOWN_FIELDS = _COMMON_FIELDS | frozenset().union(*_FIELDS_BY_HOOK_TYPE.values())
+
+# Event/type support and ignored options come directly from the reference:
+# https://code.claude.com/docs/en/hooks.md#prompt-based-hooks
+_ALL_TYPES_EVENTS = frozenset({
+    "PermissionDenied",
+    "PostToolBatch",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PreToolUse",
+    "Stop",
+    "SubagentStop",
+    "TaskCompleted",
+    "TaskCreated",
+    "TeammateIdle",
+    "UserPromptExpansion",
+    "UserPromptSubmit",
+})
+_IF_EVENTS = frozenset({
+    "PreToolUse",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "PermissionRequest",
+    "PermissionDenied",
+    "PreSkillShellCommand",
+})
+# https://code.claude.com/docs/en/hooks.md#matcher-patterns
+_NO_MATCHER_EVENTS = frozenset({
+    "CwdChanged",
+    "UserPromptSubmit",
+    "PostToolBatch",
+    "Stop",
+    "TeammateIdle",
+    "TaskCreated",
+    "TaskCompleted",
+    "WorktreeCreate",
+    "WorktreeRemove",
+    "MessageDisplay",
+})
+# https://code.claude.com/docs/en/hooks.md#block-the-action-when-a-hook-fails
+_NO_FAILURE_CONTROL_EVENTS = frozenset({"Stop", "SubagentStop", "TaskCompleted", "TeammateIdle"})
+
+# Claude Code v2.1.304+: each source's invoked skills share these per-session
+# registration budgets. One skill exceeding either budget cannot register any
+# of its hooks, regardless of what else has already loaded.
+# https://code.claude.com/docs/en/hooks.md#limits-on-skill-hooks
+MAX_SKILL_HOOKS_PER_SOURCE = 1024
+MAX_SKILL_HOOK_MATCHER_CHARACTERS_PER_SOURCE = 16384
+
+
+def _hook_issue(
+    *, field: str, severity: Literal["error", "warning", "info"], message: str, code: str, suggestion: str | None = None
+) -> ValidationIssue:
+    """Attach the owning harness to both JSON and embedded hook findings."""
+    return _make_issue(field=field, severity=severity, message=message, code=code, suggestion=suggestion).model_copy(
+        update={"platform": "claude-code"}
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -199,17 +279,91 @@ def iter_command_scripts(hook_entries: Iterable[object], base_dir: Path) -> Iter
             continue
 
         command = entry.get("command", "")
-        if not isinstance(command, str) or not is_file_path_reference(command):
+        if not isinstance(command, str):
+            continue
+        executable = _literal_hook_executable(command, entry)
+        if executable is None or not is_file_path_reference(executable):
             continue
 
         # Substitute ${CLAUDE_PLUGIN_ROOT} with the detected plugin root
-        resolved_command = command.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin_root))
+        resolved_command = executable.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin_root))
+        # Unknown environment/user-config expansions and globbing cannot be
+        # resolved from this file alone. Never invent a missing literal path.
+        if any(character in resolved_command for character in "$`*?[]"):
+            continue
 
         resolved_path = Path(resolved_command)
         if not resolved_path.is_absolute():
-            resolved_path = (base_dir / resolved_command).resolve()
+            resolved_path = base_dir / resolved_command
+            # Invalid Unicode/NUL and symlink loops cannot name a usable
+            # executable. Keep the lexical path so HK004 reports it;
+            # Path.exists() safely returns False for these failures.
+            with suppress(ValueError, RuntimeError):
+                resolved_path = resolved_path.resolve()
 
         yield command, resolved_path
+
+
+def _without_shell_comments(command: str) -> str:
+    """Remove unquoted comments that start a shell word, retaining literal #."""
+    result: list[str] = []
+    quote = ""
+    escaped = False
+    word_start = True
+    comment = False
+    for character in command:
+        if comment and character != "\n":
+            continue
+        comment = False
+        if escaped:
+            escaped = False
+            if character != "\n":
+                word_start = False
+        elif quote:
+            escaped = character == "\\" and quote == '"'
+            quote = "" if character == quote else quote
+        elif character == "\\":
+            escaped = True
+        elif character in "\"'":
+            quote = character
+            word_start = False
+        elif character == "#" and word_start:
+            comment = True
+            continue
+        else:
+            word_start = character in " \t\n;&|<>()"
+        result.append(character)
+    return "".join(result)
+
+
+def _literal_hook_executable(command: str, entry: Mapping[str, object]) -> str | None:
+    """Extract a literal executable without evaluating shell syntax.
+
+    Exec form uses ``command`` verbatim. For simple POSIX shell form, shlex
+    separates arguments and quotes, so ``./check.sh --check`` checks only the
+    script. Compound commands, substitutions and PowerShell need a shell's
+    runtime context and are deliberately skipped.
+
+    Source: https://code.claude.com/docs/en/hooks.md#exec-form-and-shell-form
+    """
+    if "args" in entry:
+        return command
+    if entry.get("shell") == "powershell":
+        return None
+    command = _without_shell_comments(command)
+    if "`" in command or "$(" in command:
+        return None
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|<>()")
+        lexer.commenters = ""
+        lexer.whitespace = " \t\n"
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return None
+    if not tokens or any(token and all(character in ";&|<>()" for character in token) for token in tokens):
+        return None
+    return tokens[0]
 
 
 def load_hooks_object(path: Path) -> tuple[dict[str, JsonValue] | None, list[ValidationIssue]]:
@@ -231,7 +385,7 @@ def load_hooks_object(path: Path) -> tuple[dict[str, JsonValue] | None, list[Val
     result = ingest_hooks_json(path)
     if isinstance(result, HooksJsonDefect):
         return None, [
-            _make_issue(
+            _hook_issue(
                 field=result.field, severity="error", message=result.message, code="HK001", suggestion=result.suggestion
             )
         ]
@@ -247,7 +401,7 @@ def load_hooks_object(path: Path) -> tuple[dict[str, JsonValue] | None, list[Val
     "HK001",
     severity="error",
     category="hook",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": "https://code.claude.com/docs/en/hooks.md#configuration"},
 )
 def check_hk001(path: Path) -> list[ValidationIssue]:
@@ -313,7 +467,7 @@ def check_hk001(path: Path) -> list[ValidationIssue]:
     "HK002",
     severity="error",
     category="hook",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": "https://code.claude.com/docs/en/hooks.md#hook-events"},
 )
 def check_hk002(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
@@ -326,6 +480,7 @@ def check_hk002(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
 
     Valid event types include: ``SessionStart``, ``Setup``,
     ``InstructionsLoaded``, ``UserPromptSubmit``, ``UserPromptExpansion``,
+    ``PreSkillShellCommand``,
     ``PreToolUse``, ``PermissionRequest``, ``PermissionDenied``,
     ``PostToolUse``, ``PostToolUseFailure``, ``PostToolBatch``,
     ``Notification``, ``MessageDisplay``, ``SubagentStart``,
@@ -358,7 +513,7 @@ def check_hk002(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
     <!-- examples: HK002 -->
     """
     return [
-        _make_issue(
+        _hook_issue(
             field=f"hooks.{event_type}",
             severity="error",
             message=f"Invalid event type: '{event_type}'",
@@ -386,12 +541,12 @@ def _check_hook_entry(entry: JsonValue, field_prefix: str) -> list[ValidationIss
         HK003 issues for this entry; empty when it is well formed.
     """
     if not isinstance(entry, dict):
-        return [_make_issue(field=field_prefix, severity="error", message="Hook entry must be an object", code="HK003")]
+        return [_hook_issue(field=field_prefix, severity="error", message="Hook entry must be an object", code="HK003")]
 
     hook_type = entry.get("type")
     if not isinstance(hook_type, str) or hook_type not in VALID_HOOK_TYPES:
         return [
-            _make_issue(
+            _hook_issue(
                 field=f"{field_prefix}.type",
                 severity="error",
                 message=f"Invalid or missing hook type: '{hook_type}'",
@@ -400,8 +555,8 @@ def _check_hook_entry(entry: JsonValue, field_prefix: str) -> list[ValidationIss
             )
         ]
 
-    return [
-        _make_issue(
+    issues = [
+        _hook_issue(
             field=f"{field_prefix}.{required_field}",
             severity="error",
             message=f"Hook type '{hook_type}' requires '{required_field}' field",
@@ -410,6 +565,43 @@ def _check_hook_entry(entry: JsonValue, field_prefix: str) -> list[ValidationIss
         for required_field in _REQUIRED_FIELDS_BY_HOOK_TYPE[hook_type]
         if required_field not in entry
     ]
+    fields = _COMMON_FIELDS | _FIELDS_BY_HOOK_TYPE[hook_type]
+    for name in fields & entry.keys():
+        expected = _invalid_field_expectation(name, entry[name])
+        if expected is not None:
+            issues.append(
+                _hook_issue(
+                    field=f"{field_prefix}.{name}",
+                    severity="error",
+                    code="HK003",
+                    message=f"Hook field '{name}' must be {expected}",
+                )
+            )
+    return issues
+
+
+def _invalid_field_expectation(name: str, value: JsonValue) -> str | None:
+    """Return the documented type/value expectation for an invalid field."""
+    expected: str | None = None
+    if name in _STRING_FIELDS and not isinstance(value, str):
+        expected = "a string"
+    elif name in _BOOLEAN_FIELDS and not isinstance(value, bool):
+        expected = "a boolean"
+    elif name == "timeout" and (isinstance(value, bool) or not isinstance(value, (int, float))):
+        expected = "a number of seconds"
+    elif name in _STRING_LIST_FIELDS and (
+        not isinstance(value, list) or any(not isinstance(item, str) for item in value)
+    ):
+        expected = "an array of strings"
+    elif name == "headers" and (
+        not isinstance(value, dict) or any(not isinstance(item, str) for item in value.values())
+    ):
+        expected = "an object with string header values"
+    elif name == "input" and not isinstance(value, dict):
+        expected = "an object of tool arguments"
+    elif name in _ENUM_FIELDS and (not isinstance(value, str) or value not in _ENUM_FIELDS[name]):
+        expected = "one of: " + ", ".join(sorted(_ENUM_FIELDS[name]))
+    return expected
 
 
 def _check_hook_group(group: JsonValue, event_type: str, group_idx: int) -> list[ValidationIssue]:
@@ -426,12 +618,12 @@ def _check_hook_group(group: JsonValue, event_type: str, group_idx: int) -> list
     field = f"hooks.{event_type}[{group_idx}]"
 
     if not isinstance(group, dict):
-        return [_make_issue(field=field, severity="error", message="Hook group must be an object", code="HK003")]
+        return [_hook_issue(field=field, severity="error", message="Hook group must be an object", code="HK003")]
 
     hook_entries = group.get("hooks")
     if not isinstance(hook_entries, list):
         return [
-            _make_issue(
+            _hook_issue(
                 field=field,
                 severity="error",
                 message="Hook group must have 'hooks' array",
@@ -441,6 +633,12 @@ def _check_hook_group(group: JsonValue, event_type: str, group_idx: int) -> list
         ]
 
     issues: list[ValidationIssue] = []
+    if "matcher" in group and not isinstance(group["matcher"], str):
+        issues.append(
+            _hook_issue(
+                field=f"{field}.matcher", severity="error", code="HK003", message="Hook matcher must be a string"
+            )
+        )
     for entry_idx, entry in enumerate(hook_entries):
         issues.extend(_check_hook_entry(entry, f"{field}.hooks[{entry_idx}]"))
     return issues
@@ -450,13 +648,13 @@ def _check_hook_group(group: JsonValue, event_type: str, group_idx: int) -> list
     "HK003",
     severity="error",
     category="hook",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": "https://code.claude.com/docs/en/hooks.md#common-fields"},
 )
 def check_hk003(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
     """## HK003 — Invalid hook entry structure
 
-    A hook group or hook entry within ``hooks.json`` is structurally invalid.
+    A hook group or hook entry in hooks.json or frontmatter is structurally invalid.
     This rule fires when any of the following are true:
 
     - An event type value is not a list of hook groups.
@@ -472,6 +670,7 @@ def check_hk003(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
     - An ``"agent"`` entry is missing the required ``"prompt"`` field.
     - An ``"mcp_tool"`` entry is missing the required ``"server"`` and/or
       ``"tool"`` fields.
+    - A handler field or matcher has the wrong documented type or enum value.
 
     Event types that HK002 rejects are skipped: an unrecognised event name is
     reported once, and its contents are not additionally picked apart here.
@@ -510,7 +709,7 @@ def check_hk003(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
 
         if not isinstance(hook_groups, list):
             issues.append(
-                _make_issue(
+                _hook_issue(
                     field=f"hooks.{event_type}",
                     severity="error",
                     message=f"Event type '{event_type}' value must be an array of hook groups",
@@ -526,6 +725,174 @@ def check_hk003(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
 
 
 # ---------------------------------------------------------------------------
+# HK006 — Hook configuration has no effect or is unsupported on this event
+# ---------------------------------------------------------------------------
+
+
+def _supported_hook_types(event: str) -> frozenset[str]:
+    if event in _ALL_TYPES_EVENTS:
+        return VALID_HOOK_TYPES
+    if event == "PermissionRequest":
+        return VALID_HOOK_TYPES - {"agent"}
+    if event == "Setup":
+        return frozenset({"command"})
+    if event == "SessionStart":
+        return frozenset({"command", "mcp_tool"})
+    return frozenset({"command", "http", "mcp_tool"})
+
+
+def _hook_option_warnings(
+    entry: Mapping[str, JsonValue], event: str, field: str, *, skill: bool
+) -> list[ValidationIssue]:
+    hook_type = entry.get("type")
+    if not isinstance(hook_type, str) or hook_type not in VALID_HOOK_TYPES:
+        return []
+    notes: list[tuple[str, str]] = []
+    if hook_type not in _supported_hook_types(event):
+        consequence = "blocks injected commands" if event == "PreSkillShellCommand" else "does not run"
+        notes.append(("type", f"Hook type '{hook_type}' {consequence} on {event}"))
+    fields = _COMMON_FIELDS | _FIELDS_BY_HOOK_TYPE[hook_type]
+    notes.extend(
+        (name, f"Hook field '{name}' does not apply to type '{hook_type}'")
+        for name in (_KNOWN_FIELDS & entry.keys()) - fields
+    )
+    condition = entry.get("if")
+    if isinstance(condition, str) and event not in _IF_EVENTS:
+        notes.append(("if", f"A hook with 'if' set does not run on {event}"))
+    if "once" in entry and not skill:
+        notes.append(("once", "Hook 'once' is honored only in skill frontmatter"))
+    if hook_type == "command":
+        notes.extend(_command_option_warnings(entry, event))
+    elif hook_type == "http":
+        notes.extend(_http_option_warnings(entry))
+    if entry.get("onFailure") == "block" and event in _NO_FAILURE_CONTROL_EVENTS:
+        notes.append(("onFailure", f"Hook 'onFailure' has no effect on {event}"))
+    return [
+        _hook_issue(field=f"{field}.{name}", severity="warning", code="HK006", message=message)
+        for name, message in notes
+    ]
+
+
+def _command_option_warnings(entry: Mapping[str, JsonValue], event: str) -> list[tuple[str, str]]:
+    notes: list[tuple[str, str]] = []
+    if "args" in entry:
+        if "shell" in entry:
+            notes.append(("shell", "Hook 'shell' is ignored in exec form when 'args' is set"))
+        command = entry.get("command")
+        if (
+            isinstance(command, str)
+            and "/" not in command
+            and "\\" not in command
+            and any(character.isspace() for character in command)
+        ):
+            notes.append(("command", "Exec-form command contains whitespace; move arguments into 'args'"))
+    if entry.get("onFailure") == "block" and (entry.get("async") is True or entry.get("asyncRewake") is True):
+        notes.append(("onFailure", "Background command hooks cannot enforce 'onFailure: block'"))
+    if event == "PreSkillShellCommand" and (entry.get("async") is True or entry.get("asyncRewake") is True):
+        notes.append(("async", "Background PreSkillShellCommand hooks cannot block injected commands"))
+    return notes
+
+
+def _http_option_warnings(entry: Mapping[str, JsonValue]) -> list[tuple[str, str]]:
+    headers = entry.get("headers")
+    allowed = entry.get("allowedEnvVars", [])
+    if not isinstance(headers, dict) or not isinstance(allowed, list):
+        return []
+    names = {
+        match.group(1) or match.group(2)
+        for value in headers.values()
+        if isinstance(value, str)
+        for match in re.finditer(r"\$\{([A-Za-z_][A-Za-z_0-9]*)\}|\$([A-Za-z_][A-Za-z_0-9]*)", value)
+    }
+    unlisted = names - {value for value in allowed if isinstance(value, str)}
+    if not unlisted:
+        return []
+    return [
+        ("allowedEnvVars", "HTTP hook header variables become empty unless allowed: " + ", ".join(sorted(unlisted)))
+    ]
+
+
+@skilllint_rule(
+    "HK006",
+    severity="warning",
+    category="hook",
+    platforms=["claude-code"],
+    authority={"origin": "code.claude.com", "reference": "https://code.claude.com/docs/en/hooks.md#configuration"},
+)
+def check_hk006(hooks_config: Mapping[str, JsonValue], *, skill: bool = False) -> list[ValidationIssue]:
+    """## HK006 — Hook configuration is ignored or unsupported
+
+    A structurally valid hook uses an event/type combination or option that
+    Claude Code does not run or honor. For example, Setup only runs command
+    hooks, ``if`` filters work only on tool events, and ``once`` applies only
+    to skill frontmatter. HTTP header variables need ``allowedEnvVars``.
+
+    These are warnings because the declaration can still be loaded while a
+    handler or option is ignored. PreSkillShellCommand prompt/agent handlers
+    instead block injected commands because those handler types cannot run.
+    A skill that alone exceeds either per-source hook registration budget
+    also receives a warning: none of that skill's hooks can register.
+
+    **Fix:** Use a supported handler for the event, remove an ignored option,
+    or move it to a context where Claude Code honors it.
+    """
+    warnings: list[ValidationIssue] = []
+    hook_count = 0
+    matcher_characters = 0
+    for event, groups in hooks_config.items():
+        if event not in VALID_EVENT_TYPES or not isinstance(groups, list):
+            continue
+        for index, group in enumerate(groups):
+            if not isinstance(group, dict):
+                continue
+            field = f"hooks.{event}[{index}]"
+            if event in _NO_MATCHER_EVENTS and isinstance(group.get("matcher"), str):
+                warnings.append(
+                    _hook_issue(
+                        field=f"{field}.matcher",
+                        severity="warning",
+                        code="HK006",
+                        message=f"Hook matcher is ignored on {event}",
+                    )
+                )
+            entries = group.get("hooks")
+            if isinstance(entries, list):
+                hook_count += len(entries)
+                matcher = group.get("matcher")
+                if isinstance(matcher, str):
+                    # A matcher's length counts once per handler under it.
+                    matcher_characters += len(matcher) * len(entries)
+                for entry_index, entry in enumerate(entries):
+                    if isinstance(entry, dict):
+                        warnings.extend(
+                            _hook_option_warnings(entry, event, f"{field}.hooks[{entry_index}]", skill=skill)
+                        )
+    if skill:
+        warnings.extend(_skill_hook_budget_warnings(hook_count, matcher_characters))
+    return warnings
+
+
+def _skill_hook_budget_warnings(hook_count: int, matcher_characters: int) -> list[ValidationIssue]:
+    budgets = (
+        (hook_count, MAX_SKILL_HOOKS_PER_SOURCE, "hooks"),
+        (matcher_characters, MAX_SKILL_HOOK_MATCHER_CHARACTERS_PER_SOURCE, "matcher characters"),
+    )
+    return [
+        _hook_issue(
+            field="hooks",
+            severity="warning",
+            code="HK006",
+            message=(
+                f"This skill alone declares {count} {unit}, exceeding its source's per-session limit of {limit}; "
+                "Claude Code registers none of this skill's frontmatter hooks"
+            ),
+        )
+        for count, limit, unit in budgets
+        if count > limit
+    ]
+
+
+# ---------------------------------------------------------------------------
 # HK004 — Hook script referenced but not found
 # ---------------------------------------------------------------------------
 
@@ -534,7 +901,7 @@ def check_hk003(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
     "HK004",
     severity="error",
     category="hook",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     # No authority: Claude Code's hooks docs describe the mechanism (a
     # command-type hook spawns the script at the given path) but never name a
     # missing script as a documented failure mode. This is skilllint's own
@@ -574,7 +941,7 @@ def check_hk004(hook_entries: Iterable[object], base_dir: Path) -> list[Validati
     <!-- examples: HK004 -->
     """
     return [
-        _make_issue(
+        _hook_issue(
             field="command",
             severity="error",
             message=f"Hook script not found: {command}",
@@ -635,7 +1002,7 @@ def _git_file_has_execute_bit(file_path: Path) -> bool | None:
     "HK005",
     severity="warning",
     category="hook",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={
         "origin": "code.claude.com",
         "reference": "https://code.claude.com/docs/en/plugins-reference.md#hook-troubleshooting",
@@ -688,7 +1055,7 @@ def check_hk005(hook_entries: Iterable[object], base_dir: Path) -> list[Validati
         git_exec = _git_file_has_execute_bit(resolved_path)
         if git_exec is False:
             issues.append(
-                _make_issue(
+                _hook_issue(
                     field="command",
                     severity="warning",
                     message=f"Hook script is not executable in Git: {command}",
@@ -699,7 +1066,7 @@ def check_hk005(hook_entries: Iterable[object], base_dir: Path) -> list[Validati
         elif git_exec is None and not os.access(resolved_path, os.X_OK):
             # Fallback when not in Git: os.access works on Unix only
             issues.append(
-                _make_issue(
+                _hook_issue(
                     field="command",
                     severity="warning",
                     message=f"Hook script is not executable: {command}",
@@ -712,6 +1079,8 @@ def check_hk005(hook_entries: Iterable[object], base_dir: Path) -> list[Validati
 
 
 __all__ = [
+    "MAX_SKILL_HOOKS_PER_SOURCE",
+    "MAX_SKILL_HOOK_MATCHER_CHARACTERS_PER_SOURCE",
     "VALID_EVENT_TYPES",
     "VALID_HOOK_TYPES",
     "check_hk001",
@@ -719,6 +1088,7 @@ __all__ = [
     "check_hk003",
     "check_hk004",
     "check_hk005",
+    "check_hk006",
     "find_hook_plugin_dir",
     "is_file_path_reference",
     "iter_command_scripts",

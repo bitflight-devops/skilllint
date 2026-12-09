@@ -69,7 +69,7 @@ class ClaudeCodeAdapter:
             cannot be loaded or has no constraint_scope annotations.
         """
         try:
-            schema = load_provider_schema("claude_code")
+            schema = load_provider_schema("claude_code", "v3")
         except FileNotFoundError:
             _logger.debug("Schema not found for claude_code, defaulting to 'shared' scope")
             return {"shared"}
@@ -84,7 +84,7 @@ class ClaudeCodeAdapter:
 
     def get_schema(self, file_type: str) -> dict | None:
         """Return the provider schema for the given file_type, or None if unrecognized."""
-        schema = load_provider_schema("claude_code")
+        schema = load_provider_schema("claude_code", "v3")
         file_types = schema.get("file_types", {})
         if file_type in file_types:
             return file_types[file_type]

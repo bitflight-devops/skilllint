@@ -13,3 +13,7 @@
 "docs/architecture.md" = "Current architecture and extension flow"
 "plugins/agentskills-skilllint/README.md" = "Plugin overview and activation"
 "plugins/agentskills-skilllint/skills/skilllint/SKILL.md" = "Agent skill invocation workflow"
+
+"docs/runtime-contracts/claude-code-skills-2026-12-06.md" = "Reviewed Claude skill documentation contract and revision process"
+"docs/runtime-contracts/claude-code-manifest-commands-2026-12-07.md" = "Reviewed Claude manifest command contract and evidence boundaries"
+"docs/runtime-contracts/claude-code-plugin-command-aliases-2026-12-08.md" = "Reviewed plugin command alias scope and custom-directory evidence limits"

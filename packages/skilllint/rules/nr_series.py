@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 
 import msgspec
 
+from skilllint.frontmatter_delimiters import markdown_body
 from skilllint.rule_registry import _make_issue, skilllint_rule
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ SKILL_COMMAND_PATTERN = r'Skill\(command:\s*"([^"]+):([^"]+)"'
 SKILL_SKILL_PATTERN = r'Skill\(skill="([^"]+):([^"]+)"'
 TASK_AGENT_PATTERN = r'Task\(agent[=:]\s*"([^"]+):([^"]+)"'
 AT_AGENT_PATTERN = r"@([a-z0-9-]+):([a-z0-9-]+)"
-SLASH_COMMAND_PATTERN = r"(?<!\w)/([a-z0-9-]+):([a-z0-9-]+)"
+SLASH_COMMAND_PATTERN = r"(?<!\w)/([a-z0-9-]+):([a-z0-9-]+(?::[a-z0-9-]+)*)"
 
 
 def _extract_body(content: str) -> str:
@@ -74,16 +75,7 @@ def _extract_body(content: str) -> str:
         Body text after the closing ``---`` delimiter, or the full content
         if no frontmatter is present
     """
-    if not content.startswith("---"):
-        return content
-
-    # Find closing delimiter
-    end_match = re.search(r"\n---\s*\n", content[3:])
-    if not end_match:
-        return content
-
-    # Return everything after the closing ---
-    return content[3 + end_match.end() :]
+    return markdown_body(content)
 
 
 def _find_plugins_root(path: Path) -> Path | None:
@@ -363,9 +355,12 @@ def _resolve_command_reference(plugin_dir: Path, name: str) -> bool:
     if _resolve_skill_reference(plugin_dir, name):
         return True
 
-    # Check as command: {plugin_dir}/commands/{name}.md
+    # Preserve literal filenames and resolve nested names such as db:migrate.
+    # plugins/components.md#commands maps commands/db/migrate.md to
+    # /plugin:db:migrate.
     command_path = plugin_dir / "commands" / f"{name}.md"
-    return command_path.is_file()
+    nested_command_path = plugin_dir / "commands" / f"{name.replace(':', '/')}.md"
+    return command_path.is_file() or nested_command_path.is_file()
 
 
 def _resolve_ref_or_error(
@@ -398,7 +393,7 @@ def _resolve_ref_or_error(
             expected = (
                 f"plugins/{plugin}/skills/{name}/SKILL.md, "
                 f"plugins/{plugin}/skills/{{category}}/{name}/SKILL.md, "
-                f"or plugins/{plugin}/commands/{name}.md"
+                f"or plugins/{plugin}/commands/{name.replace(':', '/')}.md"
             )
         case _:
             return None

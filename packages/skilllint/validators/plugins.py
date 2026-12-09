@@ -17,9 +17,11 @@ import sys
 from pathlib import Path
 
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
+from skilllint.command_identity import command_map_name_identity
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.policy import IgnoreConfig, _is_suppressed, _resolve_ignore_config
 from skilllint.rule_registry import rule_reference
+from skilllint.rules.claude_manifest_commands import check_claude_manifest_commands
 from skilllint.rules.lk_series import check_lk004
 from skilllint.rules.pl_series import (
     _check_pl004_manifest_paths,
@@ -171,6 +173,19 @@ class PluginLinkEscapeValidator:
     plugin.
     """
 
+    def __init__(self, platform: str | None = None) -> None:
+        """Select a harness, or infer copied-plugin scopes from its manifests."""
+        self.platform = platform.replace("_", "-") if platform is not None else None
+
+    def _platforms(self, plugin_dir: Path) -> tuple[str, ...]:
+        if self.platform is not None:
+            return (self.platform,) if self.platform in {"claude-code", "codex"} else ()
+        return tuple(
+            platform
+            for platform, marker in (("claude-code", CLAUDE_PLUGIN_MANIFEST), ("codex", CODEX_PLUGIN_MANIFEST))
+            if (plugin_dir / marker).is_file()
+        )
+
     def validate(self, path: Path) -> ValidationResult:
         """Validate every markdown file in the plugin containing *path*.
 
@@ -210,9 +225,10 @@ class PluginLinkEscapeValidator:
                     continue
                 ignore_config, config_root = _resolve_ignore_config(md_file, ignore_cache)
                 info.extend(
-                    issue
+                    issue.model_copy(update={"platform": platform})
                     for issue in check_lk004(content, md_file, plugin_dir)
                     if config_root is None or not _is_suppressed(ignore_config, md_file, config_root, str(issue.code))
+                    for platform in self._platforms(plugin_dir)
                 )
         return ValidationResult(passed=not errors, errors=errors, warnings=[], info=info)
 
@@ -308,6 +324,30 @@ class PluginRegistrationValidator:
 # ============================================================================
 
 
+def _group_manifest_issues(issues: list[ValidationIssue]) -> dict[str, list[ValidationIssue]]:
+    grouped: dict[str, list[ValidationIssue]] = {"error": [], "warning": [], "info": []}
+    for issue in issues:
+        grouped[issue.severity].append(issue)
+    return grouped
+
+
+def _manifest_command_issues(path: Path) -> list[ValidationIssue]:
+    """Apply source-scoped suppression when the checked target is a plugin root."""
+    ignore_config, config_root = _resolve_ignore_config(path, {})
+    return [
+        issue
+        for issue in check_claude_manifest_commands(path)
+        if config_root is None
+        or not _is_suppressed(
+            ignore_config,
+            path,
+            config_root,
+            str(issue.code),
+            follow_file_symlinks=command_map_name_identity(issue) is None,
+        )
+    ]
+
+
 class PluginStructureValidator:
     """Validates plugin structure using claude CLI.
 
@@ -344,7 +384,14 @@ class PluginStructureValidator:
             else (plugin_dir / ".claude-plugin" / "plugin.json" if plugin_dir is not None else None)
         )
         if plugin_json_path is not None and (path.name == "plugin.json" or plugin_json_path.exists()):
-            errors.extend(_check_plugin_manifest(plugin_json_path))
+            local_issues = _group_manifest_issues(_check_plugin_manifest(plugin_json_path))
+            errors.extend(local_issues["error"])
+            warnings.extend(local_issues["warning"])
+            info.extend(local_issues["info"])
+            command_issues = _group_manifest_issues(_manifest_command_issues(plugin_json_path))
+            errors.extend(command_issues["error"])
+            warnings.extend(command_issues["warning"])
+            info.extend(command_issues["info"])
             if any(issue.code == PL002 for issue in errors):
                 return ValidationResult(passed=False, errors=errors, warnings=warnings, info=info)
 

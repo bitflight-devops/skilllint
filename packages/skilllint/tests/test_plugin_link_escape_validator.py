@@ -225,7 +225,7 @@ def test_cli_check_on_plugin_directory_reports_lk004_with_file_and_line(tmp_path
     assert quiet.exit_code == 0, quiet.output
     assert "[LK004]" not in quiet.output
     assert result.exit_code == 0, result.output
-    assert "[LK004] skills/doc.md:3:" in result.output
+    assert "[LK004] [claude-code] skills/doc.md:3:" in result.output
     assert "may dangle at runtime when the plugin is installed" in result.output
 
 
@@ -334,17 +334,18 @@ def test_cli_check_on_codex_only_plugin_reports_lk004(tmp_path: Path) -> None:
         result = CliRunner().invoke(app, ["check", "--no-color", "--verbose", str(target)])
 
         assert result.exit_code == 0, result.output
-        assert result.output.count("[LK004] skills/doc.md:3:") == 1, result.output
+        assert result.output.count("[LK004] [codex] skills/doc.md:3:") == 1, result.output
 
 
-def test_plugin_with_claude_and_codex_manifests_is_reported_once(tmp_path: Path) -> None:
+def test_plugin_with_claude_and_codex_manifests_is_reported_once_per_harness(tmp_path: Path) -> None:
     plugin = _make_plugin(tmp_path / "plugins" / "demo")
     _make_codex_plugin(plugin)
     _doc(plugin).write_text("[out](../../../rules/x.md)\n", encoding="utf-8")
 
     result = CliRunner().invoke(app, ["check", "--no-color", "--verbose", str(tmp_path)])
 
-    assert result.output.count("[LK004]") == 1, result.output
+    assert result.output.count("[LK004] [claude-code]") == 1, result.output
+    assert result.output.count("[LK004] [codex]") == 1, result.output
 
 
 def test_cursor_only_plugin_is_not_checked(tmp_path: Path) -> None:

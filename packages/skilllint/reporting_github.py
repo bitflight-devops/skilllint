@@ -112,7 +112,8 @@ def github_lines(file_results: FileResults, *, verbose: bool = False) -> list[st
                     path = cwd / path
                 with suppress(ValueError):
                     path = path.relative_to(base)
-                properties = {"file": path.as_posix(), **_positions(source), "title": issue.code}
+                title = f"{issue.code} [{issue.platform}]" if issue.platform else issue.code
+                properties = {"file": path.as_posix(), **_positions(source), "title": title}
                 message = f"{issue.field}: {issue.message}" if issue.field else issue.message
                 if issue.suggestion:
                     message += f"\nSuggestion: {issue.suggestion}"

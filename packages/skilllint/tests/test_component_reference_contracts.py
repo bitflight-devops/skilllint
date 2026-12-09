@@ -74,8 +74,10 @@ def test_cli_reports_malformed_registered_custom_skill(tmp_path: Path, platform:
 
     result = CliRunner().invoke(app, ["check", str(tmp_path), "--json", *platform])
 
-    assert result.exit_code == 1, result.output
-    assert "FM002" in result.output, result.output
+    # Claude loads malformed skill YAML with no metadata; the portable
+    # AgentSkills profile still reports invalid YAML as an error.
+    assert result.exit_code == (0 if platform else 1), result.output
+    assert ("CC001" if platform else "FM002") in result.output, result.output
     assert "custom/foo/SKILL.md" in result.output, result.output
 
 
@@ -186,8 +188,12 @@ def test_cli_validates_custom_agent_and_command_frontmatter(
         json.dumps({"name": "demo", kind: "./custom/reviewer.md" if scalar else ["./custom/reviewer.md"]})
     )
     result = CliRunner().invoke(app, ["check", str(tmp_path), "--json", *platform])
-    assert result.exit_code == 1, result.output
-    assert "FM002" in result.output, result.output
+    if kind == "commands":
+        assert result.exit_code == 0, result.output
+        assert "CC001" in result.output, result.output
+    else:
+        assert result.exit_code == 1, result.output
+        assert "FM002" in result.output, result.output
 
 
 def test_filtered_skill_collection_excludes_vendored_children(tmp_path: Path) -> None:
@@ -199,7 +205,8 @@ def test_filtered_skill_collection_excludes_vendored_children(tmp_path: Path) ->
         target.parent.mkdir(parents=True)
         target.write_text("---\nname: missing-description\n---\n")
     result = CliRunner().invoke(
-        app, ["check", str(tmp_path), "--platform", "claude_code", "--filter-type", "skills", "--json"]
+        app,
+        ["check", str(tmp_path), "--platform", "claude_code", "--filter-type", "skills", "--show-progress", "--json"],
     )
     assert "custom/wanted/SKILL.md" in result.output
     assert ".venv" not in result.output

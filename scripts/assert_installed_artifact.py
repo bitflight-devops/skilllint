@@ -157,14 +157,14 @@ def _assert_diagnostic(installed: Path, workspace: Path, env: dict[str, str]) ->
     skill = workspace / "invalid" / "SKILL.md"
     skill.parent.mkdir()
     skill.write_text(
-        "---\nname: My_Skill!\ndescription: This skill has an invalid name that fails AS001.\n---\n\n# My_Skill\n",
+        "---\nname: anthropic-skills\ndescription: This skill uses a reserved Claude namespace.\n---\n\n# My_Skill\n",
         encoding="utf-8",
     )
     result = _run(
         [str(_executable(installed, "skilllint")), "check", "--platform", "claude-code", str(skill)], workspace, env
     )
     _require(result.returncode == 1, result.stderr)
-    match = re.search(r"\b(FM\d{3})\b", result.stdout + result.stderr)
+    match = re.search(r"\b(CC\d{3})\b", result.stdout + result.stderr)
     if match is None:
         raise RuntimeError(result.stdout + result.stderr)
     return match.group(1), result.returncode
@@ -244,7 +244,7 @@ def _validate_evidence(directory: Path, head_sha: str) -> None:
         )
         _require(set(record.alias_exits) == set(ALIASES), "missing alias result")
         _require(all(exit_code == 0 for exit_code in record.alias_exits.values()), "alias failure")
-        _require(record.quickstart_diagnostic == "FM010" and record.diagnostic_exit == 1, "diagnostic mismatch")
+        _require(record.quickstart_diagnostic == "CC002" and record.diagnostic_exit == 1, "diagnostic mismatch")
         _require(record.offline_token_result, "offline token failure")
         import_path = Path(record.import_path)
         _require("site-packages" in import_path.parts, f"not an installed import: {import_path}")

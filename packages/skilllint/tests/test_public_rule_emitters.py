@@ -19,8 +19,8 @@ _STUB_MARKER: Final = "Always an empty list."
 _PUBLIC_EMITTER_INVENTORY: Final[dict[str, str]] = {
     "FM002": "fixture:unclosed-brace",
     "FM003": "fixture:no-frontmatter",
-    "FM005": "fixture:wrong-type-hooks",
-    "FM006": "fixture:invalid-context-value",
+    "FM005": "fixture:wrong-type-metadata",
+    "FM006": "fixture:invalid-permission-mode",
     "FM009": "branch:check-only-warning-and-post-fix-info",
     "SK006": "branch:warning-token-band",
     "SK007": "branch:error-token-band",

@@ -42,7 +42,7 @@ jobs:
             expected_result: passed
             expected_exit_code: "0"
             expected_inspected_count: "1"
-            expected_finding: FM004 FM007 SK005
+            expected_finding: FM004 SK005
             allow_failure: false
           - case: zero-files
             paths: packages/skilllint/tests/fixtures/claude_code
@@ -56,7 +56,7 @@ jobs:
             expected_finding: ""
             allow_failure: false
           - case: validation-error
-            paths: packages/skilllint/tests/fixtures/claude_code/invalid-skill/SKILL.md
+            paths: tests/fixtures/action/skills/runtime-invalid/SKILL.md
             platform: claude-code
             filter: ""
             check_only: "false"
@@ -65,7 +65,7 @@ jobs:
             expected_result: failed
             expected_exit_code: "1"
             expected_inspected_count: "1"
-            expected_finding: FM010 SK005
+            expected_finding: FM010
             allow_failure: true
           - case: usage-error
             paths: packages/skilllint/tests/fixtures/claude_code/valid_skill.md
@@ -80,7 +80,7 @@ jobs:
             expected_finding: ""
             allow_failure: true
           - case: continue-on-error
-            paths: packages/skilllint/tests/fixtures/claude_code/invalid-skill/SKILL.md
+            paths: tests/fixtures/action/skills/runtime-invalid/SKILL.md
             platform: claude-code
             filter: ""
             check_only: "false"
@@ -88,7 +88,7 @@ jobs:
             expected_result: failed
             expected_exit_code: "1"
             expected_inspected_count: "1"
-            expected_finding: FM010 SK005
+            expected_finding: FM010
             allow_failure: true
           - case: tokens-only
             paths: packages/skilllint/tests/fixtures/claude_code/valid_skill.md
@@ -102,6 +102,12 @@ jobs:
             expected_inspected_count: "1"
             expected_finding: ""
             allow_failure: false
+          - case: validation-error
+            version: source
+            expected_finding: CC002
+          - case: continue-on-error
+            version: source
+            expected_finding: CC002
     steps:
       - name: Checkout code
         uses: actions/checkout@v7.0.1

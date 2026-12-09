@@ -40,25 +40,76 @@ class FileType(StrEnum):
     @staticmethod
     def _is_plugin_scoped_unknown(path: Path, plugin_root: Path) -> bool:
         """Return whether a plugin-scoped path is skill-internal."""
-        if "agents" in path.parts and path.parent != plugin_root / "agents":
+        relative_parts = path.relative_to(plugin_root).parts
+        if "agents" in relative_parts and relative_parts[0] != "agents":
             return True
-        return bool("commands" in path.parts and path.parent != plugin_root / "commands")
+        return bool("commands" in relative_parts and relative_parts[0] != "commands")
 
     @staticmethod
-    def _manifest_declared_type(path: Path) -> FileType | None:
-        """Return a file type declared by the nearest Claude plugin manifest."""
+    def _capability_file_type(path: Path) -> FileType | None:
+        """Return a manifest-declared or conventional Claude command type."""
+        if path.suffix != ".md" or path.is_dir():
+            return None
         for plugin_root in (path, *path.parents):
             if not (plugin_root / ".claude-plugin" / "plugin.json").is_file():
                 continue
             manifest = load_plugin_json(plugin_root)
             if manifest is None:
                 continue
+            if FileType._registered_skill_file(path, plugin_root, manifest.get("skills")):
+                return FileType.SKILL
             for field_name, file_type in (("agents", FileType.AGENT), ("commands", FileType.COMMAND)):
-                for reference in component_references_from_raw(manifest.get(field_name)) or ():
+                named_command = field_name == "commands" and isinstance(manifest.get(field_name), dict)
+                kind = "commands" if field_name == "commands" else "agents"
+                for reference in component_references_from_raw(manifest.get(field_name), kind) or ():
                     target = reference.resolve_target(plugin_root)
-                    if target is not None and (path == target or (target.is_dir() and path.parent == target)):
-                        return file_type
+                    resolved = FileType._referenced_file_type(path, target, file_type, named_command=named_command)
+                    if resolved is not None:
+                        return resolved
+        return FileType.COMMAND if FileType._is_conventional_command(path) else None
+
+    @staticmethod
+    def _registered_skill_file(path: Path, plugin_root: Path, declarations: object) -> bool:
+        """Honor additive skill registrations regardless of directory labels."""
+        if path.name != "SKILL.md":
+            return False
+        return any(
+            target in {path, path.parent}
+            for reference in component_references_from_raw(declarations, "skills") or ()
+            for target in reference.resolve(plugin_root, "skills").paths
+        )
+
+    @staticmethod
+    def _referenced_file_type(
+        path: Path, target: Path | None, file_type: FileType, *, named_command: bool
+    ) -> FileType | None:
+        """Keep folder-backed skills distinct from explicitly mapped command files."""
+        if target is None:
+            return None
+        if path.name == "SKILL.md" and not named_command:
+            return FileType.SKILL if target.is_dir() and path.parent == target else None
+        if path == target or (target.is_dir() and path.parent == target):
+            return file_type
         return None
+
+    @staticmethod
+    def _is_conventional_command(path: Path) -> bool:
+        """Use the installed command root before nested labels or basenames."""
+        if path.suffix != ".md":
+            return False
+        return FileType.is_command_directory(path.parent)
+
+    @staticmethod
+    def is_command_directory(directory: Path) -> bool:
+        """Return whether an established Claude root owns this command directory."""
+        for root in (directory, *directory.parents):
+            if root.name == ".claude" or (root / ".claude-plugin/plugin.json").is_file():
+                parts = directory.relative_to(root).parts
+                return bool(parts) and parts[0] == "commands"
+        # Absolute ancestry cannot establish a bare collection's scan root.
+        # Preserve its legacy basename/agent precedence instead of promoting
+        # skills or agents because an unrelated ancestor is named commands.
+        return False
 
     @staticmethod
     def detect_file_type(
@@ -81,7 +132,9 @@ class FileType(StrEnum):
         ):
             return FileType.UNKNOWN
 
-        if path.name == "SKILL.md":
+        if (manifest_type := FileType._capability_file_type(path)) is not None:
+            result = manifest_type
+        elif path.name == "SKILL.md":
             result = FileType.SKILL
         elif (
             path.name in {"plugin.json", "marketplace.json"}
@@ -89,8 +142,6 @@ class FileType(StrEnum):
             or (path / ".claude-plugin/marketplace.json").exists()
         ):
             result = FileType.PLUGIN
-        elif (manifest_type := FileType._manifest_declared_type(path)) is not None:
-            result = manifest_type
         elif "agents" in path.parts:
             result = FileType.AGENT
         elif "commands" in path.parts:
@@ -124,6 +175,11 @@ NAME_BEARING_FILE_TYPES: frozenset[FileType] = frozenset({FileType.SKILL, FileTy
 
 def frontmatter_requirement(path: Path) -> FrontmatterRequirement:
     """Return the frontmatter requirement for a capability path."""
+    if FileType.detect_file_type(path) == FileType.COMMAND:
+        # Commands always need native validation, including filename and body
+        # checks. Their validator accepts absent YAML metadata; documentation
+        # basenames do not exempt an installed command from that validation.
+        return FrontmatterRequirement.REQUIRED
     if path.name in FRONTMATTER_EXEMPT_FILENAMES:
         return FrontmatterRequirement.EXEMPT
     if path.name == "SKILL.md":

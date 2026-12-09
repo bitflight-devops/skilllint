@@ -9,7 +9,7 @@ Compare skilllint's reports and choose the format your terminal, script, or CI s
 - [GitLab Code Quality](#gitlab-code-quality): Code Quality JSON reports.
 - [JUnit-style XML](#junit-style-xml): test-result XML, distinct from xUnit.net XML.
 
-Every example checks the same [deliberately invalid skill](fixtures/demo-skill/SKILL.md), whose name contains uppercase letters and a space. Each command exits `1` because validation fails. Run the commands from a checkout of this repository with its dependencies installed.
+Every example checks the same [deliberately invalid skill](fixtures/demo-skill/SKILL.md), whose frontmatter name uses the reserved `anthropic-skills` namespace. Each command exits `1` because validation fails. Run the commands from a checkout of this repository with its dependencies installed.
 
 The full preview preserves terminal colours from the CLI. The other SVGs use viewer-only colour or visual wrapping for readability and are not screenshots of GitHub, GitLab, or a test UI. Use the linked raw files, rather than SVG text, as machine-readable reports.
 

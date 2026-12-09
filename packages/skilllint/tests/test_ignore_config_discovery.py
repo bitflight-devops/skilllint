@@ -27,27 +27,26 @@ from skilllint.plugin_validator import (
 # Helpers
 # ---------------------------------------------------------------------------
 
-_MINIMAL_SKILL = """\
+_MINIMAL_AGENT = """\
 ---
-name: smoke-skill
 description: Use when testing smoke test scenarios for suppression.
-version: "1.0.0"
+name: review
 tools:
   - Read
   - Write
 ---
-# Smoke Skill
+# Review
 
 Testing rule suppression behavior.
 """
 
 
-def _make_skill(directory: Path, name: str = "smoke-skill") -> Path:
-    """Write a minimal SKILL.md that triggers FM007 (tools field as YAML array)."""
+def _make_agent(directory: Path) -> Path:
+    """Write an agent that triggers FM007 (tools as a YAML array)."""
     directory.mkdir(parents=True, exist_ok=True)
-    skill_file = directory / "SKILL.md"
-    skill_file.write_text(_MINIMAL_SKILL, encoding="utf-8")
-    return skill_file
+    agent_file = directory / "review.md"
+    agent_file.write_text(_MINIMAL_AGENT, encoding="utf-8")
+    return agent_file
 
 
 def _make_plugin_root(directory: Path) -> Path:
@@ -147,19 +146,19 @@ def test_is_suppressed_prefix_no_partial_segment_match(tmp_path: Path) -> None:
 
 def test_is_suppressed_matches_a_symlink_alias_of_the_configured_tree(tmp_path: Path) -> None:
     configured_root = tmp_path / "configured"
-    file_path = _make_skill(configured_root / "skills" / "demo")
+    file_path = _make_agent(configured_root / "agents" / "demo")
     alias = tmp_path / "alias"
     alias.symlink_to(configured_root, target_is_directory=True)
     aliased_file = alias / file_path.relative_to(configured_root)
 
     assert _is_suppressed({"": ["FM007"]}, aliased_file, configured_root, "FM007")
-    assert _is_suppressed({"skills/demo": ["FM007"]}, aliased_file, configured_root, "FM007")
+    assert _is_suppressed({"agents/demo": ["FM007"]}, aliased_file, configured_root, "FM007")
 
 
 def test_is_suppressed_rejects_symlink_alias_that_resolves_outside_configured_tree(tmp_path: Path) -> None:
     configured_root = tmp_path / "configured"
     configured_root.mkdir()
-    outside = _make_skill(tmp_path / "outside")
+    outside = _make_agent(tmp_path / "outside" / "agents")
     (configured_root / "linked").symlink_to(outside.parent, target_is_directory=True)
 
     assert _is_suppressed({"": ["FM007"]}, configured_root / "linked" / outside.name, configured_root, "FM007") is False
@@ -282,12 +281,11 @@ def test_resolve_ignore_config_sibling_files_share_cache(tmp_path: Path) -> None
 def test_validate_single_path_fm007_suppressed_by_skilllint_json(tmp_path: Path) -> None:
     """FM007 is not reported when .skilllint.json suppresses it globally."""
     # Arrange
-    skill_dir = tmp_path / "smoke-skill"
-    skill_file = _make_skill(skill_dir)
+    agent_file = _make_agent(tmp_path / "agents")
     (tmp_path / ".skilllint.json").write_text(json.dumps({"ignore": {"": ["FM007"]}}), encoding="utf-8")
 
     # Act
-    results = validate_single_path(skill_file, check=True, fix=False, verbose=False)
+    results = validate_single_path(agent_file, check=True, fix=False, verbose=False)
 
     # Assert — flatten all issues across all validators
     all_codes = {
@@ -302,12 +300,11 @@ def test_validate_single_path_fm007_suppressed_by_skilllint_json(tmp_path: Path)
 def test_validate_single_path_fm007_not_suppressed_without_config(tmp_path: Path) -> None:
     """FM007 is reported normally when no .skilllint.json is present."""
     # Arrange
-    skill_dir = tmp_path / "smoke-skill"
-    skill_file = _make_skill(skill_dir)
+    agent_file = _make_agent(tmp_path / "agents")
     # No .skilllint.json written
 
     # Act
-    results = validate_single_path(skill_file, check=True, fix=False, verbose=False)
+    results = validate_single_path(agent_file, check=True, fix=False, verbose=False)
 
     # Assert — FM007 must appear
     all_codes = {
@@ -321,12 +318,10 @@ def test_validate_single_path_fm007_not_suppressed_without_config(tmp_path: Path
 
 def test_validate_single_path_path_prefix_suppression(tmp_path: Path) -> None:
     """A prefix-keyed suppress only silences the matching subtree."""
-    # Arrange: .skilllint.json suppresses FM007 only under "skills/inner"
-    (tmp_path / ".skilllint.json").write_text(json.dumps({"ignore": {"skills/inner": ["FM007"]}}), encoding="utf-8")
-    inner_dir = tmp_path / "skills" / "inner"
-    outer_dir = tmp_path / "skills" / "outer"
-    inner_file = _make_skill(inner_dir)
-    outer_file = _make_skill(outer_dir)
+    # Arrange: .skilllint.json suppresses FM007 only under "agents/inner"
+    (tmp_path / ".skilllint.json").write_text(json.dumps({"ignore": {"agents/inner": ["FM007"]}}), encoding="utf-8")
+    inner_file = _make_agent(tmp_path / "agents" / "inner")
+    outer_file = _make_agent(tmp_path / "agents" / "outer")
 
     def _fm007_codes(path: Path) -> set[str]:
         results = validate_single_path(path, check=True, fix=False, verbose=False)
@@ -346,15 +341,15 @@ def test_validate_single_path_path_prefix_suppression(tmp_path: Path) -> None:
 
 def test_suppression_through_symlink_alias_matches_canonical_path_in_default_and_claude_routes(tmp_path: Path) -> None:
     configured_root = tmp_path / "configured"
-    skill_file = _make_skill(configured_root / "skills" / "demo")
+    agent_file = _make_agent(configured_root / "agents" / "demo")
     (configured_root / ".skilllint.json").write_text(
-        json.dumps({"ignore": {"": ["FM007"], "skills/demo": ["FM007"]}}), encoding="utf-8"
+        json.dumps({"ignore": {"": ["FM007"], "agents/demo": ["FM007"]}}), encoding="utf-8"
     )
     alias = tmp_path / "alias"
     alias.symlink_to(configured_root, target_is_directory=True)
-    aliased_skill = alias / skill_file.relative_to(configured_root)
+    aliased_agent = alias / agent_file.relative_to(configured_root)
 
-    for path in (skill_file, aliased_skill):
+    for path in (agent_file, aliased_agent):
         default_codes = {
             str(issue.code)
             for validator_results in validate_single_path(path, check=True, fix=False, verbose=False).values()
@@ -370,18 +365,17 @@ def test_suppression_through_symlink_alias_matches_canonical_path_in_default_and
 def test_validate_single_path_per_run_cache_shared_across_calls(tmp_path: Path) -> None:
     """per_run_cache is populated and reused across multiple validate_single_path calls."""
     # Arrange
-    skill_dir = tmp_path / "smoke-skill"
-    skill_file = _make_skill(skill_dir)
+    agent_file = _make_agent(tmp_path / "agents")
     (tmp_path / ".skilllint.json").write_text(json.dumps({"ignore": {"": ["FM007"]}}), encoding="utf-8")
     cache: dict[str, tuple[IgnoreConfig, Path | None]] = {}
 
     # Act — two calls share the same cache
-    validate_single_path(skill_file, check=True, fix=False, verbose=False, per_run_cache=cache)
+    validate_single_path(agent_file, check=True, fix=False, verbose=False, per_run_cache=cache)
     assert len(cache) > 0, "Cache should be populated after first call"
 
     # Corrupt the file to prove second call uses cache, not re-reads config
     (tmp_path / ".skilllint.json").write_text("{bad json}", encoding="utf-8")
-    results = validate_single_path(skill_file, check=True, fix=False, verbose=False, per_run_cache=cache)
+    results = validate_single_path(agent_file, check=True, fix=False, verbose=False, per_run_cache=cache)
 
     all_codes = {
         str(issue.code)

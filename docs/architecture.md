@@ -10,7 +10,9 @@ validator protocol, and shared value aliases) are owned by `models.py`.
 `policy.py` owns configuration discovery, threshold/severity policy, and
 suppression filtering. `frontmatter_core.py` owns frontmatter schema contracts
 and the frontmatter-exempt filename set. `file_types.py` owns scan/file-type
-and frontmatter-requirement classification. `plugin_manifest.py` owns cached
+and frontmatter-requirement classification. `frontmatter_delimiters.py` owns
+dependency-free metadata/body boundaries shared by parsing, token counting,
+namespace references, and fixing. `plugin_manifest.py` owns cached
 plugin manifest decoding. `frontmatter_yaml.py` owns YAML parsing/repair
 and SKILL.md document parsing. `scan_runtime.py` owns path discovery and
 plugin/marketplace root ancestry. `fixing.py` owns fail-closed fixer
@@ -38,7 +40,7 @@ directory, while `FileType.detect_file_type` classifies individual capability
 paths. `_discover_validatable_paths` dispatches scan classification to
 `_discover_plugin_paths` and the other discovery implementations, whose
 downstream logic selects manifest, auto, or structure discovery modes. Omitting
-`--platform` preserves the default compatibility route.
+`--platform` collects the shared baseline and applicable adapter-native findings, with the Claude skill profile evaluated separately. Direct SKILL.md submissions are compared across adapters declaring skill support regardless of installation path.
 An explicit platform selects a registered `PlatformAdapter`; explicit-platform
 validation is validation-only and does not apply fixes. Discovery selects
 paths; an adapter does not replace the core validators.
@@ -61,8 +63,7 @@ rule metadata applies to the adapter. Claude Code declares that sentinel rather
 than copying the current validator implementation into adapter metadata. Codex
 declares `AS/CX/FM/SK/LK`; Cursor declares `AS/CU/FM/SK/LK`. Both
 adapter-native findings and findings from the core validator pipeline pass
-through this same contract. AS runs once per `SKILL.md` before nested core
-results are collected.
+through this same contract. Shared AS conformance runs once in unfiltered skill validation. Explicit Claude skill validation uses its runtime metadata profile rather than the stricter Agent Skills packaging requirements.
 
 Explicit directory discovery has a separate optional extension seam:
 `PlatformPluginDiscovery.plugin_layouts()`. A layout identifies a manifest
@@ -78,7 +79,7 @@ supplied files retain the existing explicit-file behavior.
 
 The adapter boundary remains dictionary-shaped for compatibility, but
 conversion preserves diagnostic identity (`field`, `line`, `suggestion`,
-`docs_url`, and optional `source_location`) before reporter output. Adapters assign severity on finding
+`docs_url`, optional `platform`, and optional `source_location`) before reporter output. The routing layer stamps validation scope independently of rule authority and keeps shared findings once. Adapters assign severity on finding
 dictionaries; the core interprets it into `ValidationResult`, applies fixer
 authorization on the non-platform fixing path, and owns reporter output.
 Adapter metadata or registration does not prove that a rule emits a finding:
@@ -189,7 +190,7 @@ Source metadata survives adapter conversion and severity remapping. When `--fix`
 renames a folder, collected locations follow the move, including source paths
 inside aggregated plugin findings and saved symlink identities. Earlier findings
 for files rewritten by a later fix retain file identity but lose obsolete
-coordinates; freshly revalidated findings keep their new spans. Metadata is intentionally excluded from legacy issue serialization and JSON schemas, preserving the `--json` contract. The explicit output formats consume source locations where their consumer supports them. Reporters must convert code-point coordinates when a target protocol uses another unit rather than changing the shared location model.
+coordinates; freshly revalidated findings keep their new spans. Source-location metadata is intentionally excluded from legacy issue serialization and JSON schemas. The optional `platform` validation-scope field is an additive part of legacy JSON issues and the JSON Lines format. The explicit output formats consume source locations where their consumer supports them. Reporters must convert code-point coordinates when a target protocol uses another unit rather than changing the shared location model.
 
 ## Maintainer map
 

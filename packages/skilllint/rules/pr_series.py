@@ -60,7 +60,7 @@ def find_actual_capabilities(plugin_dir: Path) -> tuple[set[Path], set[Path], se
     if agents_dir.is_dir():
         actual_agents = {
             relative
-            for f in agents_dir.glob("*.md")
+            for f in agents_dir.rglob("*.md")
             if f.is_file() and f.name not in FRONTMATTER_EXEMPT_FILENAMES
             if (relative := _contained_lexical_relative(f, plugin_dir)) is not None
         }
@@ -69,7 +69,7 @@ def find_actual_capabilities(plugin_dir: Path) -> tuple[set[Path], set[Path], se
     if commands_dir.is_dir():
         actual_commands = {
             relative
-            for f in commands_dir.glob("*.md")
+            for f in commands_dir.rglob("*.md")
             if f.is_file() and f.name not in FRONTMATTER_EXEMPT_FILENAMES
             if (relative := _contained_lexical_relative(f, plugin_dir)) is not None
         }
@@ -77,7 +77,7 @@ def find_actual_capabilities(plugin_dir: Path) -> tuple[set[Path], set[Path], se
     return actual_skills, actual_agents, actual_commands
 
 
-def _component_paths(manifest: dict[str, YamlValue], plugin_dir: Path, field: str) -> list[Path]:
+def _component_paths(manifest: dict[str, YamlValue], plugin_dir: Path, field: ComponentKind) -> list[Path]:
     """Parse registered capability paths from a plugin.json field.
 
     Args:
@@ -88,12 +88,12 @@ def _component_paths(manifest: dict[str, YamlValue], plugin_dir: Path, field: st
     Returns:
         Set of registered paths relative to plugin_dir.
     """
-    return [reference.relative_path for reference in component_references_from_raw(manifest.get(field)) or ()]
+    return [reference.relative_path for reference in component_references_from_raw(manifest.get(field), field) or ()]
 
 
 def _registered_component_files(manifest: dict[str, YamlValue], plugin_dir: Path, field: ComponentKind) -> set[Path]:
     registered: set[Path] = set()
-    for reference in component_references_from_raw(manifest.get(field)) or ():
+    for reference in component_references_from_raw(manifest.get(field), field) or ():
         registered.update(
             relative
             for file in reference.resolve(plugin_dir, field).paths

@@ -1,0 +1,9 @@
+[fixture]
+rule_id = "FM006"
+tier = 1
+description = "Claude agent permissionMode violates its enum constraint"
+
+[[variants]]
+name = "invalid-permission-mode"
+kind = "failing"
+expected_count = 1

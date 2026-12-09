@@ -13,12 +13,13 @@ Detection sources per code — the PL family has two, and several codes use
 both:
 
 * **Direct inspection** of files under ``.claude-plugin/``:
-  PL002 (``plugin.json`` syntax and object shape) and PL006 (``marketplace.json`` root keys,
+  PL002 (``plugin.json`` syntax, object and field shapes) and PL006 (``marketplace.json`` root keys,
   which also reports PL002 when the file itself cannot be parsed).
 * **Subprocess output** — regex matches against combined stdout/stderr of
   ``claude plugin validate``: PL001, PL002, PL003, PL004, PL005, and the
   PL006 fallback in ``claude_validation_failure_issue``. PL003 also checks
-  manifest objects directly. PL004 and PL005 remain subprocess patterns here.
+  manifest objects directly. PL004 also checks local component paths, and
+  PL005 checks additional component path existence independently of the CLI.
 
 Signatures state the input each rule actually reads rather than a uniform
 frontmatter triple, which the PL family never had access to.
@@ -47,12 +48,15 @@ so this rule module does not depend on the legacy validation/CLI module.
 
 from __future__ import annotations
 
+import itertools
 import re
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import msgspec
 
+from skilllint.boundary.component_references import command_source_references_from_raw
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
 from skilllint.rule_registry import _make_issue, skilllint_rule
 
@@ -66,7 +70,7 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 # Official plugin.json schema (plugin manifest)
-PLUGIN_MANIFEST_SCHEMA_URL = "https://code.claude.com/docs/en/plugins-reference.md#plugin-manifest-schema"
+PLUGIN_MANIFEST_SCHEMA_URL = "https://code.claude.com/docs/en/plugins/manifest-reference.md#fields"
 # Claude Code marketplace.json top-level keys (not plugin-manifest fields at root)
 MARKETPLACE_MANIFEST_SCHEMA_URL = "https://code.claude.com/docs/en/plugin-marketplaces.md#marketplace-schema"
 # Documented marketplace.json root keys. Source: cached via
@@ -289,7 +293,7 @@ def claude_validation_failure_issue(stdout: str, stderr: str) -> ValidationIssue
     "PL001",
     severity="error",
     category="plugin",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": PLUGIN_MANIFEST_SCHEMA_URL},
 )
 def check_pl001(claude_output: str) -> list[ValidationIssue]:
@@ -348,16 +352,265 @@ def _plugin_manifest_defect_issue(defect: PluginManifestDefect) -> ValidationIss
     )
 
 
+# Source: https://code.claude.com/docs/en/plugins/manifest-reference.md#fields
+_MANIFEST_STRING_FIELDS = frozenset({
+    "$schema",
+    "displayName",
+    "version",
+    "description",
+    "homepage",
+    "repository",
+    "license",
+    "icon",
+    "documentationUrl",
+    "supportUrl",
+    "privacyPolicyUrl",
+    "termsOfServiceUrl",
+})
+_MANIFEST_OBJECT_FIELDS = frozenset({"author", "metadata", "userConfig", "engines", "network", "experimental"})
+_MANIFEST_PATH_FIELDS = frozenset({"skills", "agents", "outputStyles", "workflows"})
+_MANIFEST_CONFIG_FIELDS = frozenset({"hooks", "mcpServers", "lspServers"})
+
+
+def _manifest_field_issue(field: str, expected: str) -> ValidationIssue:
+    return _make_issue(
+        field=field,
+        severity="error",
+        code="PL002",
+        message=f"plugin.json field '{field}' must be {expected}",
+        suggestion="Use the documented plugin manifest field shape",
+    )
+
+
+def _is_string_list(value: JsonValue) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _check_manifest_commands(value: dict[str, JsonValue]) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    for name, entry in value.items():
+        field = f"commands.{name}"
+        if not isinstance(entry, dict):
+            issues.append(_manifest_field_issue(field, "an object with exactly one of source or content"))
+            continue
+        if ("source" in entry) == ("content" in entry):
+            issues.append(_manifest_field_issue(field, "an object with exactly one of source or content"))
+        issues.extend(
+            _manifest_field_issue(f"{field}.{key}", "a string")
+            for key in ("source", "content", "description", "argumentHint", "model")
+            if key in entry and not isinstance(entry[key], str)
+        )
+        if "allowedTools" in entry and not _is_string_list(entry["allowedTools"]):
+            issues.append(_manifest_field_issue(f"{field}.allowedTools", "an array of strings"))
+    return issues
+
+
+def _manifest_expected_shape(field: str, value: JsonValue) -> str | None:
+    valid, expected = True, ""
+    if field in _MANIFEST_STRING_FIELDS or field == "types":
+        valid, expected = isinstance(value, str), "a string"
+    elif field in _MANIFEST_OBJECT_FIELDS:
+        valid, expected = isinstance(value, dict), "an object"
+    elif field == "defaultEnabled":
+        valid, expected = isinstance(value, bool), "a boolean"
+    elif field == "keywords":
+        valid, expected = _is_string_list(value), "an array of strings"
+    elif field in _MANIFEST_PATH_FIELDS:
+        valid, expected = isinstance(value, str) or _is_string_list(value), "a path or array of paths"
+    elif field in _MANIFEST_CONFIG_FIELDS:
+        valid = isinstance(value, (str, dict)) or (
+            isinstance(value, list) and all(isinstance(item, (str, dict)) for item in value)
+        )
+        expected = "a path, object, or array of paths and objects"
+    elif field == "commands":
+        valid, expected = (
+            isinstance(value, (str, dict)) or _is_string_list(value),
+            "a path, array of paths, or command map",
+        )
+    return None if valid else expected
+
+
+def _check_manifest_field_types(manifest: dict[str, JsonValue]) -> list[ValidationIssue]:
+    issues = [
+        _manifest_field_issue(field, expected)
+        for field, value in manifest.items()
+        if (expected := _manifest_expected_shape(field, value)) is not None
+    ]
+    commands = manifest.get("commands")
+    if isinstance(commands, dict):
+        issues.extend(_check_manifest_commands(commands))
+    author = manifest.get("author")
+    if isinstance(author, dict):
+        issues.extend(
+            _manifest_field_issue(f"author.{field}", "a string")
+            for field in ("name", "email", "url")
+            if (field == "name" or field in author) and not isinstance(author.get(field), str)
+        )
+    return issues
+
+
+def _check_manifest_component_shapes(manifest: dict[str, JsonValue], plugin_dir: Path) -> list[ValidationIssue]:
+    # Source: manifest-reference.md#path-only-fields. The permissive resolver
+    # remains useful for scanning authored content, even when its declaration
+    # violates the runtime's field-specific file/directory shape.
+    issues: list[ValidationIssue] = []
+    for field in ("skills", "agents"):
+        value = manifest.get(field)
+        entries = value if isinstance(value, list) else [value]
+        for entry in entries:
+            if not isinstance(entry, str) or "\x00" in entry:
+                continue
+            target = plugin_dir / entry
+            if not target.exists():
+                continue
+            valid = target.is_dir() if field == "skills" else target.is_file() and target.suffix == ".md"
+            if not valid:
+                expected = "a directory" if field == "skills" else "a Markdown file"
+                issues.append(_manifest_field_issue(field, expected))
+    # Unlike the top-level commands path form, a map's source names a file.
+    # https://code.claude.com/docs/en/plugins/manifest-reference.md#commands
+    issues.extend(
+        _manifest_field_issue(f"commands.{name}.source", "a Markdown file")
+        for name, reference in command_source_references_from_raw(manifest.get("commands")) or ()
+        if (plugin_dir / reference.relative_path).is_dir()
+    )
+    return issues
+
+
+def _additional_manifest_paths(manifest: dict[str, JsonValue]) -> list[tuple[str, str]]:
+    paths: list[tuple[str, str]] = []
+    # Skills/agents/commands are checked by PluginRegistrationValidator.
+    for field in ("hooks", "mcpServers", "lspServers", "outputStyles", "workflows", "types"):
+        value = manifest.get(field)
+        entries = value if isinstance(value, list) else [value]
+        paths.extend((field, entry) for entry in entries if isinstance(entry, str))
+    experimental = manifest.get("experimental")
+    if isinstance(experimental, dict):
+        for key in ("themes", "monitors"):
+            value = experimental.get(key)
+            entries = value if isinstance(value, list) else [value]
+            paths.extend((f"experimental.{key}", entry) for entry in entries if isinstance(entry, str))
+    return paths
+
+
+def _check_additional_manifest_paths(manifest: dict[str, JsonValue], plugin_dir: Path) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    for field, entry in _additional_manifest_paths(manifest):
+        if field == "mcpServers" and entry.startswith("https://") and entry.endswith((".mcpb", ".dxt")):
+            continue
+        if "\x00" in entry:
+            issues.append(_manifest_field_issue(field, "a path without NUL characters"))
+            continue
+        target = plugin_dir / entry
+        try:
+            valid_path = entry.startswith("./") and target.resolve().is_relative_to(plugin_dir.resolve())
+        except (OSError, ValueError, RuntimeError) as exc:
+            issues.append(
+                _make_issue(
+                    field=field,
+                    severity="error",
+                    code="PL005",
+                    message=f"Cannot resolve registered {field} path '{entry}': {exc}",
+                    suggestion="Correct the component path or its symlink target",
+                )
+            )
+            continue
+        if not valid_path:
+            issues.append(
+                _make_issue(
+                    field=field,
+                    severity="error",
+                    code="PL004",
+                    message=f"Registered {field} path '{entry}' must start with './' and stay inside the plugin root",
+                    suggestion="Use a component path relative to the plugin root",
+                )
+            )
+        elif not target.exists():
+            issues.append(
+                _make_issue(
+                    field=field,
+                    severity="error",
+                    code="PL005",
+                    message=f"Registered {field} path '{entry}' does not exist",
+                    suggestion="Create the referenced component or correct its manifest path",
+                )
+            )
+    return issues
+
+
+def _check_manifest_name(value: JsonValue) -> list[ValidationIssue]:
+    # Source: manifest-reference.md#name. The runtime does not reject reserved
+    # identities, but the authoritative validator reports these classifications.
+    if (
+        not isinstance(value, str)
+        or not value
+        or any(
+            character.isspace()
+            or character in "@:/\\\u061c\u200e\u200f"
+            or unicodedata.category(character) == "Cc"
+            or unicodedata.bidirectional(character) in {"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
+            for character in value
+        )
+    ):
+        return [
+            _make_issue(
+                field="name",
+                severity="error",
+                code="PL003",
+                message="Plugin name must be a nonempty string without spaces, @, :, path separators, or control or bidirectional-formatting characters",
+                suggestion="Use a kebab-case plugin identifier",
+            )
+        ]
+    normalized = re.sub(r"[\W_]+", "-", value.casefold()).strip("-")
+    words = normalized.split("-")
+    reserved = (
+        normalized in {"claude", "anthropic", "anthropics", "claude-code", "claude-mods"}
+        or normalized.startswith(("claude-", "anthropic-", "anthropics-", "cc-plugin-"))
+        or any(
+            (left == "official" and right in {"claude", "anthropic"})
+            or (right == "official" and left in {"claude", "anthropic"})
+            for left, right in itertools.pairwise(words)
+        )
+    )
+    if reserved:
+        return [
+            _make_issue(
+                field="name",
+                severity="error",
+                code="PL003",
+                message=f'Plugin name "{value}" is reserved: it passes as one of Anthropic\'s own',
+                suggestion="Choose a plugin name that does not impersonate an Anthropic plugin",
+            )
+        ]
+    if any(word in {"claude", "anthropic", "anthropics"} for word in words):
+        return [
+            _make_issue(
+                field="name",
+                severity="warning",
+                code="PL003",
+                message=f'Plugin name "{value}" reads as one of Anthropic\'s own',
+                suggestion="Choose an unambiguous plugin identifier",
+            )
+        ]
+    return []
+
+
 def _check_plugin_manifest(path: Path) -> list[ValidationIssue]:
     """Read one manifest and run its local structural checks.
 
     Returns:
-        PL002 ingestion failures or PL003 missing-name findings.
+        Manifest shape, name, and component-path findings (PL002-PL005).
     """
     manifest = ingest_plugin_manifest(path)
     if isinstance(manifest, PluginManifestDefect):
         return [_plugin_manifest_defect_issue(manifest)]
-    return check_pl003(manifest=manifest)
+    plugin_dir = path.parent.parent if path.parent.name == ".claude-plugin" else path.parent
+    return (
+        check_pl003(manifest=manifest)
+        + _check_manifest_field_types(manifest)
+        + _check_additional_manifest_paths(manifest, plugin_dir)
+        + _check_manifest_component_shapes(manifest, plugin_dir)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -369,7 +622,7 @@ def _check_plugin_manifest(path: Path) -> list[ValidationIssue]:
     "PL002",
     severity="error",
     category="plugin",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": PLUGIN_MANIFEST_SCHEMA_URL},
 )
 def check_pl002(plugin_json_path: Path | None = None, claude_output: str = "") -> list[ValidationIssue]:
@@ -386,7 +639,11 @@ def check_pl002(plugin_json_path: Path | None = None, claude_output: str = "") -
     - **Subprocess** — ``claude_output`` is matched against
       ``invalid.*json|json.*syntax|parse.*error``.
 
-    Two further PL002 emissions live outside this function because they are
+    Local manifest contract checks also report PL002 for invalid field types,
+    command-map entries, or component file/directory shapes. They are collected
+    through ``_check_plugin_manifest``.
+
+    Further PL002 emissions live outside this function because they are
     orchestration outcomes rather than rule detection: ``check_pl006`` reports
     PL002 when ``marketplace.json`` itself cannot be read or decoded, and
     ``PluginStructureValidator`` reports PL002 when the subprocess times out or
@@ -432,15 +689,17 @@ def check_pl002(plugin_json_path: Path | None = None, claude_output: str = "") -
     "PL003",
     severity="error",
     category="plugin",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": PLUGIN_MANIFEST_SCHEMA_URL},
 )
 def check_pl003(claude_output: str = "", *, manifest: dict[str, JsonValue] | None = None) -> list[ValidationIssue]:
-    """## PL003 — Missing required field 'name' in plugin.json
+    """## PL003 — Missing, invalid, or reserved plugin name
 
-    The ``plugin.json`` file does not contain the mandatory ``name`` field.
-    Claude Code requires ``name`` to identify the plugin during registration
-    and display.
+    The manifest needs a nonempty string ``name`` without spaces, ``@``,
+    ``:``, path separators, control characters, or bidirectional formatting.
+    Names that impersonate Anthropic plugins produce the authoritative
+    validator's error or warning.
+    See https://code.claude.com/docs/en/plugins/manifest-reference.md#name.
 
     Detection checks the validated manifest object for ``name`` and also
     matches combined ``claude plugin validate`` output against
@@ -459,7 +718,7 @@ def check_pl003(claude_output: str = "", *, manifest: dict[str, JsonValue] | Non
         manifest: Validated manifest object, or None to skip direct detection.
 
     Returns:
-        One error issue when the name is missing or its CLI pattern matches.
+        A name error or identity warning, or the matching CLI-pattern error.
 
     <!-- examples: PL003 -->
     """
@@ -473,6 +732,8 @@ def check_pl003(claude_output: str = "", *, manifest: dict[str, JsonValue] | Non
                 suggestion=_claude_error_suggestion("PL003"),
             )
         ]
+    if manifest is not None:
+        return _check_manifest_name(manifest["name"])
     return _claude_output_issues("PL003", claude_output)
 
 
@@ -485,7 +746,7 @@ def check_pl003(claude_output: str = "", *, manifest: dict[str, JsonValue] | Non
     "PL004",
     severity="error",
     category="plugin",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": PLUGIN_MANIFEST_SCHEMA_URL},
 )
 def check_pl004(claude_output: str) -> list[ValidationIssue]:
@@ -523,6 +784,8 @@ def _check_pl004_manifest_paths(manifest: dict[str, YamlValue], plugin_dir: Path
     root = plugin_dir.resolve()
     for field in ("skills", "agents", "commands"):
         value = manifest.get(field)
+        if field == "commands" and isinstance(value, dict):
+            value = [entry.get("source") for entry in value.values() if isinstance(entry, dict) and "source" in entry]
         entries = (
             [value]
             if isinstance(value, str)
@@ -568,7 +831,7 @@ def _check_pl004_manifest_paths(manifest: dict[str, YamlValue], plugin_dir: Path
     "PL005",
     severity="error",
     category="plugin",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": PLUGIN_MANIFEST_SCHEMA_URL},
 )
 def check_pl005(claude_output: str) -> list[ValidationIssue]:
@@ -578,10 +841,11 @@ def check_pl005(claude_output: str) -> list[ValidationIssue]:
     directory that does not exist on the filesystem.  Claude Code will fail
     to load the referenced component at runtime.
 
-    Detection is **subprocess-derived only**: the combined stdout/stderr of
-    ``claude plugin validate`` is matched against
+    The local manifest checker tests existence for hooks, MCP, LSP, output
+    style, workflow, type declaration, theme, and monitor paths. Skills, agents,
+    and commands have their own registration check (PR002). This function
+    additionally matches ``claude plugin validate`` output against
     ``file.*does not exist|referenced.*file.*not found|missing.*file``.
-    skilllint performs no filesystem presence check of its own for this rule.
 
     **Fix:** Either create the missing component at the listed path, or remove
     its entry from ``plugin.json``:
@@ -619,7 +883,7 @@ def check_pl005(claude_output: str) -> list[ValidationIssue]:
     "PL006",
     severity="error",
     category="plugin",
-    platforms=["agentskills"],
+    platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": MARKETPLACE_MANIFEST_SCHEMA_URL},
 )
 def check_pl006(plugin_dir: Path) -> list[ValidationIssue]:

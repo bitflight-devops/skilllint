@@ -1,0 +1,601 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "skilllint/schemas/claude_code/v3.json",
+  "title": "Claude Code Platform Schema v3",
+  "description": "Versioned Claude Code metadata catalog. Skill and legacy command fields reviewed against the 2026-12-06 skills guide. Local .claude/commands files ignore name and paths; plugin command name aliases are handled by context-specific CC rules (2026-12-08 review). Executable validation belongs to the Claude profile and CC rules. Other file types retain their individually audited metadata.",
+  "version": "3.0.0",
+  "platform": "claude_code",
+  "provenance": {
+    "authority_url": "https://code.claude.com/docs/en/skills.md",
+    "last_verified": "2026-12-06",
+    "provider_id": "claude_code",
+    "verification_scope": "file_types.skill, file_types.command"
+  },
+  "file_types": {
+    "skill": {
+      "fields": {
+        "name": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "description": "Defaults to directory name; an authored name may be a different command alias."
+        },
+        "description": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "recommended": true,
+          "description": "Defaults to first nonempty body line; listing combines description and when_to_use."
+        },
+        "when_to_use": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "argument-hint": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "arguments": {
+          "required": false,
+          "type": [
+            "string",
+            "array"
+          ],
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "disable-model-invocation": {
+          "required": false,
+          "type": "boolean",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "default": false
+        },
+        "user-invocable": {
+          "required": false,
+          "type": "boolean",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "default": true
+        },
+        "allowed-tools": {
+          "required": false,
+          "type": [
+            "string",
+            "array"
+          ],
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "disallowed-tools": {
+          "required": false,
+          "type": [
+            "string",
+            "array"
+          ],
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "model": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "effort": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "context": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "enum": [
+            "fork"
+          ]
+        },
+        "agent": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "applies_when": {
+            "context": "fork"
+          }
+        },
+        "background": {
+          "required": false,
+          "type": "boolean",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "default": true,
+          "applies_when": {
+            "context": "fork"
+          }
+        },
+        "hooks": {
+          "required": false,
+          "type": "object",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "paths": {
+          "required": false,
+          "type": [
+            "string",
+            "array"
+          ],
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "shell": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "enum": [
+            "bash",
+            "powershell"
+          ]
+        },
+        "metadata": {
+          "required": false,
+          "type": "object",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "runtime_behavior": "non_map_values_are_ignored"
+        },
+        "license": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "runtime_behavior": "accepted_without_runtime_effect"
+        },
+        "compatibility": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "maxLength": 500,
+          "runtime_behavior": "accepted_without_runtime_effect"
+        }
+      }
+    },
+    "agent": {
+      "fields": {
+        "name": {
+          "required": true,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/agent-development/SKILL.md"
+          }
+        },
+        "description": {
+          "required": true,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/agent-development/SKILL.md"
+          }
+        },
+        "model": {
+          "required": true,
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/agent-development/SKILL.md"
+          }
+        },
+        "color": {
+          "required": true,
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/agent-development/SKILL.md"
+          }
+        },
+        "tools": {
+          "required": false,
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/agent-development/SKILL.md"
+          }
+        },
+        "skills": {
+          "required": false,
+          "constraint_scope": "provider_specific",
+          "description": "Catalog metadata only; AG003 owns active validation. Claude Code's Markdown agent loader accepts a scalar string or sequence, passes string values through runtime normalization, and discards non-string values.",
+          "x-audited": {
+            "date": "2026-08-30",
+            "source": "https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.251",
+            "evidence": "docs/runtime-contracts/claude-code-agent-skills-2.1.251.md"
+          }
+        }
+      }
+    },
+    "command": {
+      "description": "Shared optional command metadata. Local .claude/commands files ignore name and paths; plugin commands can supply name aliases. CC rules distinguish those contexts. Filename/subdirectory or manifest map names remain independently checkable. Plugin path activation is outside the alias review.",
+      "fields": {
+        "description": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "recommended": true,
+          "description": "Defaults to first nonempty body line; listing combines description and when_to_use."
+        },
+        "when_to_use": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "argument-hint": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "arguments": {
+          "required": false,
+          "type": [
+            "string",
+            "array"
+          ],
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "disable-model-invocation": {
+          "required": false,
+          "type": "boolean",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "default": false
+        },
+        "user-invocable": {
+          "required": false,
+          "type": "boolean",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "default": true
+        },
+        "allowed-tools": {
+          "required": false,
+          "type": [
+            "string",
+            "array"
+          ],
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "disallowed-tools": {
+          "required": false,
+          "type": [
+            "string",
+            "array"
+          ],
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "model": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "effort": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "context": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "enum": [
+            "fork"
+          ]
+        },
+        "agent": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "applies_when": {
+            "context": "fork"
+          }
+        },
+        "background": {
+          "required": false,
+          "type": "boolean",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "default": true,
+          "applies_when": {
+            "context": "fork"
+          }
+        },
+        "hooks": {
+          "required": false,
+          "type": "object",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          }
+        },
+        "shell": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "enum": [
+            "bash",
+            "powershell"
+          ]
+        },
+        "metadata": {
+          "required": false,
+          "type": "object",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "runtime_behavior": "non_map_values_are_ignored"
+        },
+        "license": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "runtime_behavior": "accepted_without_runtime_effect"
+        },
+        "compatibility": {
+          "required": false,
+          "type": "string",
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-12-06",
+            "source": "https://code.claude.com/docs/en/skills.md#frontmatter-reference"
+          },
+          "maxLength": 500,
+          "runtime_behavior": "accepted_without_runtime_effect"
+        }
+      }
+    },
+    "plugin": {
+      "fields": {
+        "name": {
+          "required": true,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "version": {
+          "required": false,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "description": {
+          "required": false,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "author": {
+          "required": false,
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "agents": {
+          "required": false,
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "commands": {
+          "required": false,
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "hooks": {
+          "required": false,
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "mcpServers": {
+          "required": false,
+          "constraint_scope": "provider_specific",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "homepage": {
+          "required": false,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "repository": {
+          "required": false,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "license": {
+          "required": false,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        },
+        "keywords": {
+          "required": false,
+          "constraint_scope": "shared",
+          "x-audited": {
+            "date": "2026-03-10",
+            "source": ".claude/vendor/claude_code/plugins/plugin-dev/skills/plugin-structure/references/manifest-reference.md"
+          }
+        }
+      }
+    }
+  }
+}

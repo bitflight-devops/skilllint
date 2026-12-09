@@ -36,4 +36,4 @@ def test_gallery_links_real_reports_and_complete_svg(name, raw_name):
             assert clip.startswith("url(#")
             assert clip.endswith(")")
             assert clip[5:-1] in ids
-    assert "FM010" in "".join(root.itertext())
+    assert "CC002" in "".join(root.itertext())
