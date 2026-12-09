@@ -638,3 +638,22 @@ def test_relative_parent_spelling_keeps_custom_collection_sources(
     assert {key: value for key, value in location.items() if key != "path"} == {
         key: value for key, value in control_commands[0]["source_location"].items() if key != "path"
     }
+
+
+@pytest.mark.parametrize("basename", ["SKILL.MD", "Review.MD"])
+@pytest.mark.parametrize("platform", [None, "claude-code"])
+def test_default_command_filter_keeps_uppercase_markdown_candidates(
+    tmp_path: Path, cli_runner: CliRunner, basename: str, platform: str | None
+) -> None:
+    """Default command filters preserve the same case-insensitive walker candidates as a root scan."""
+    _plugin(tmp_path)
+    source = _write(tmp_path, f"commands/review/{basename}", "!`echo bad\x01value`\n")
+
+    control = _check(cli_runner, tmp_path, platform)
+    findings = _check(cli_runner, tmp_path, platform, "--filter-type", "commands")
+
+    control_commands = [item for item in control if item["code"] == "CB001"]
+    commands = [item for item in findings if item["code"] == "CB001"]
+    assert [item["source_location"]["path"] for item in control_commands] == [str(source)], control
+    assert [item["source_location"]["path"] for item in commands] == [str(source)], findings
+    assert all(item["platform"] == "claude-code" for item in control_commands + commands)
