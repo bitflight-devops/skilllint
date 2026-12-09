@@ -651,8 +651,13 @@ def _manifest_filter_type_paths(
     if _manifest_filter_type_is_malformed(raw_manifest, filter_type):
         return [manifest_path]
     if kind == "commands":
+        commands = manifest.commands
+        if commands is None:
+            commands = (
+                (CommandReference(ComponentReference("./commands")),) if (directory / "commands").is_dir() else ()
+            )
         return _manifest_command_filter_paths(
-            directory, manifest.commands or (), command_map=isinstance((raw_manifest or {}).get("commands"), dict)
+            directory, commands, command_map=isinstance((raw_manifest or {}).get("commands"), dict)
         )
     return _manifest_component_filter_paths(directory, kind, declared_paths or [])
 
