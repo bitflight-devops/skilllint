@@ -640,9 +640,24 @@ class TestCommandPathIsSkillDirectory:
     PR005 downgraded from error to info per issue #195: code.claude.com/docs/en/
     plugins-reference documents 'commands' as accepting directories (not just
     flat .md files), so this configuration is valid, not load-blocking -- it
-    only forgoes skill-only features that code.claude.com/docs/en/skills
-    describes as the reason skills are recommended over commands.
+    uses command rendering rather than the ordinary skill rendering mode.
     """
+
+    def test_map_source_directory_is_not_recommended_as_a_collection(self, tmp_path: Path) -> None:
+        """An invalid file-only map source must not receive valid-directory advice."""
+        plugin_dir = _make_plugin(
+            tmp_path,
+            plugin_json_content=msgspec.json.encode({
+                "name": "test-plugin",
+                "commands": {"review": {"source": "./skills/review"}},
+            }).decode(),
+        )
+        _add_skill(plugin_dir, "review")
+
+        result = PluginRegistrationValidator().validate(plugin_dir)
+
+        assert any(issue.code == "PR002" for issue in result.errors)
+        assert not any(issue.code == "PR005" for issue in result.info)
 
     def test_command_path_that_is_skill_directory_produces_pr005_info(self, tmp_path: Path) -> None:
         """Test PR005 info issue for a command path that is a SKILL.md directory.
@@ -720,6 +735,8 @@ class TestCommandPathIsSkillDirectory:
         assert len(pr005_info) >= 1
         assert not any("may prevent the skill from loading" in i.message for i in pr005_info)
         assert not any("must not be listed" in i.message for i in pr005_info)
+        assert not any("supporting files" in i.message for i in pr005_info)
+        assert all("CLAUDE_SKILL_DIR" in i.message for i in pr005_info)
 
 
 class TestFullyRegistered:

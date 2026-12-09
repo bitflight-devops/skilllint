@@ -13,6 +13,7 @@ from typing import no_type_check
 
 import pytest
 
+from skilllint.boundary.component_references import CommandReference, ComponentReference
 from skilllint.scan_runtime import (
     KNOWN_PROVIDER_DIRS,
     PLUGIN_FILTER_TYPE_MAP,
@@ -350,7 +351,7 @@ class TestPluginManifest:
         Why: A non-None commands list signals an explicit manifest declaration
         """
         # Arrange
-        m = PluginManifest(plugin_root=tmp_path, commands=["commands/run.md"])
+        m = PluginManifest(plugin_root=tmp_path, commands=(CommandReference(ComponentReference("commands/run.md")),))
 
         # Act / Assert
         assert m.is_manifest_driven is True
@@ -410,7 +411,7 @@ class TestParsePluginManifest:
 
         # Assert
         assert manifest.agents == ["agents/main.md"]
-        assert manifest.commands == ["commands/run.md"]
+        assert manifest.commands == (CommandReference(ComponentReference("commands/run.md")),)
         assert manifest.skills == ["skills/review"]
 
     def test_empty_plugin_json_returns_all_none_fields(self, tmp_path: Path) -> None:
@@ -828,7 +829,9 @@ class TestDiscoverPluginPaths:
         (tmp_path / "skills" / "guide").mkdir(parents=True)
         (tmp_path / "skills" / "guide" / "SKILL.md").write_text("# Guide")
 
-        result = _discover_plugin_paths(PluginManifest(plugin_root=tmp_path, commands=["./commands/run.md"]))
+        result = _discover_plugin_paths(
+            PluginManifest(plugin_root=tmp_path, commands=(CommandReference(ComponentReference("./commands/run.md")),))
+        )
 
         assert tmp_path / "agents" / "review.md" in result
         assert tmp_path / "commands" / "run.md" in result

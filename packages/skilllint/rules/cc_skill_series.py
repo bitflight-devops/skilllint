@@ -11,12 +11,18 @@ from __future__ import annotations
 import difflib
 import os
 import unicodedata
+from enum import StrEnum
 from pathlib import Path
 from typing import Literal, NamedTuple
 
 from pydantic import ValidationError
 
 from skilllint.boundary.component_references import command_source_references_from_raw, component_references_from_raw
+from skilllint.claude_command_context import (
+    plugin_command_context,
+    plugin_command_directory_skill,
+    registered_plugin_skill,
+)
 from skilllint.frontmatter_core import ClaudeSkillFrontmatter, CommandFrontmatter
 from skilllint.models import ValidationIssue, YamlValue
 from skilllint.plugin_manifest import load_plugin_json
@@ -36,6 +42,14 @@ PATH_EXPANSION_BYTES = 4 * 1024 * 1024
 # derive exact supported YAML names from the profile model (not Python aliases).
 CLAUDE_SKILL_FIELDS = frozenset(field.alias or name for name, field in ClaudeSkillFrontmatter.model_fields.items())
 CLAUDE_COMMAND_FIELDS = frozenset(field.alias or name for name, field in CommandFrontmatter.model_fields.items())
+
+
+class ClaudeMetadataProfile(StrEnum):
+    """Native metadata behavior independent of portable file classification."""
+
+    SKILL = "skill"
+    COMMAND = "command"
+    COMMAND_DIRECTORY_SKILL = "command-directory-skill"
 
 
 def _issue(
@@ -64,7 +78,9 @@ def _issue(
     platforms=["claude-code"],
     authority={"origin": "code.claude.com", "reference": _SKILLS_URL + "#frontmatter-reference"},
 )
-def check_cc001(data: dict[str, YamlValue], *, command: bool = False) -> list[ValidationIssue]:
+def check_cc001(
+    data: dict[str, YamlValue], *, command: bool = False, profile: ClaudeMetadataProfile | None = None
+) -> list[ValidationIssue]:
     """## CC001 — Invalid Claude Code skill or command metadata
 
     Claude Code's fields are optional and have the shapes in its frontmatter
@@ -73,7 +89,8 @@ def check_cc001(data: dict[str, YamlValue], *, command: bool = False) -> list[Va
     Unknown keys are checked separately as possible ignored spelling mistakes.
     """
     try:
-        model = CommandFrontmatter if command else ClaudeSkillFrontmatter
+        selected = profile or (ClaudeMetadataProfile.COMMAND if command else ClaudeMetadataProfile.SKILL)
+        model = ClaudeSkillFrontmatter if selected == ClaudeMetadataProfile.SKILL else CommandFrontmatter
         model.model_validate(data)
     except ValidationError as exc:
         # Union validation can emit multiple branches for one bad field.
@@ -93,52 +110,17 @@ def _plugin_root(path: Path) -> Path | None:
     return next((parent for parent in path.parents if (parent / ".claude-plugin" / "plugin.json").is_file()), None)
 
 
-def _registered_plugin_command_names(path: Path, plugin: Path, declaration: object) -> tuple[str, ...] | None:
-    """Return registered initial names, or None for conventional discovery."""
-    if isinstance(declaration, dict):
-        return tuple(
-            name
-            for name, reference in command_source_references_from_raw(declaration) or ()
-            if (target := reference.resolve_target(plugin)) is not None
-            and target == path
-            and target.is_file()
-            and target.suffix == ".md"
-        )
-    references = component_references_from_raw(declaration, "commands")
-    if references is None:
-        return None
-    if path.suffix != ".md" or not path.is_file() or not path.resolve().is_relative_to(plugin.resolve()):
-        return ()
-    names: list[str] = []
-    for reference in references:
-        target = reference.resolve_target(plugin)
-        # Match the existing flat commands resolver without globbing the
-        # entire directory again for each source being validated.
-        if target is not None and (path == target or (target.is_dir() and path.parent == target)):
-            names.append(path.stem)
-    return tuple(names)
-
-
 def _plugin_command_prefixes(path: Path) -> tuple[str, ...] | None:
     """Identify plugin command ownership without promoting nested local files.
 
     None means no plugin command registration. An empty tuple preserves that
     ownership when the manifest supplies no usable authored plugin namespace.
     """
-    path = Path(os.path.normpath(path.absolute()))
-    plugin = _plugin_root(path)
-    if plugin is None or (manifest := load_plugin_json(plugin)) is None:
+    context = plugin_command_context(path)
+    if context is None:
         return None
-    names = _registered_plugin_command_names(path, plugin, manifest.get("commands"))
-    if names is None:
-        if not path.is_relative_to(plugin / "commands") or any(
-            parent.name == ".claude" for parent in path.parents if parent != plugin and parent.is_relative_to(plugin)
-        ):
-            return None
-        names = (":".join(path.relative_to(plugin / "commands").with_suffix("").parts),)
-    if not names:
-        return None
-    plugin_name = manifest.get("name")
+    names = tuple(target.initial_name for target in context.targets)
+    plugin_name = context.plugin_name
     if not isinstance(plugin_name, str) or not plugin_name or _refused_name(plugin_name):
         return ()
     # An initial identity refused before alias processing cannot make a valid
@@ -247,6 +229,8 @@ def _reserved_namespace(name: str) -> bool:
 
 def _command_name_parts(path: Path, plugin: Path | None) -> tuple[tuple[str, ...], ...]:
     """Find filename-derived names outside command-map registrations."""
+    if (context := plugin_command_context(path)) is not None:
+        return tuple((target.initial_name,) for target in context.targets)
     if plugin is not None:
         manifest = load_plugin_json(plugin)
         declared = manifest.get("commands") if manifest is not None else None
@@ -293,6 +277,19 @@ def check_claude_mapped_command_names(path: Path) -> list[ValidationIssue] | Non
         for name, reference in named
         if reference.resolve_target(plugin) == path
         for issue in check_claude_command_map_name(name, plugin / ".claude-plugin" / "plugin.json")
+    ]
+
+
+def check_claude_shared_directory_command_names(path: Path) -> list[ValidationIssue]:
+    """Keep raw command identities independent of an explicit skill metadata role."""
+    context = plugin_command_context(path)
+    if context is None or not registered_plugin_skill(Path(os.path.normpath(path.absolute())), context.plugin):
+        return []
+    return [
+        issue.model_copy(update={"source_location": SourceLocation(path=path)})
+        for target in context.targets
+        if target.role == "directory-skill"
+        for issue in _command_name_issues((target.initial_name,), local=False)
     ]
 
 
@@ -462,7 +459,11 @@ def check_cc003(data: dict[str, YamlValue]) -> list[ValidationIssue]:
     authority={"origin": "code.claude.com", "reference": _SKILLS_URL + "#frontmatter-reference"},
 )
 def check_cc004(
-    data: dict[str, YamlValue], *, command: bool = False, plugin_command: bool = False
+    data: dict[str, YamlValue],
+    *,
+    command: bool = False,
+    plugin_command: bool = False,
+    profile: ClaudeMetadataProfile | None = None,
 ) -> list[ValidationIssue]:
     """## CC004 — Ignored Claude Code frontmatter or possible spelling mistake
 
@@ -473,8 +474,14 @@ def check_cc004(
     """
     issues: list[ValidationIssue] = []
     aliases = {"tools": "allowed-tools", "disallowedTools": "disallowed-tools", "when-to-use": "when_to_use"}
-    supported = CLAUDE_COMMAND_FIELDS if command else CLAUDE_SKILL_FIELDS
-    if command and plugin_command:
+    selected = profile or (ClaudeMetadataProfile.COMMAND if command else ClaudeMetadataProfile.SKILL)
+    supported = CLAUDE_SKILL_FIELDS if selected == ClaudeMetadataProfile.SKILL else CLAUDE_COMMAND_FIELDS
+    if selected == ClaudeMetadataProfile.COMMAND_DIRECTORY_SKILL:
+        # The command-directory loader has skill metadata but a separate
+        # rendering mode. Paths activation is not established by this review;
+        # recognize the authored key without inventing a shape/ignored effect.
+        supported |= {"name", "paths"}
+    elif command and plugin_command:
         supported |= {"name"}
     for field in data.keys() - supported:
         if not isinstance(field, str):
@@ -734,15 +741,23 @@ def check_claude_skill(
     """Collect shared Claude metadata checks, plus file-kind loading rules."""
     from skilllint.rules.as_series import _check_as009  # noqa: PLC0415
 
-    plugin_prefixes = _plugin_command_prefixes(path) if command else None
+    directory_skill = plugin_command_directory_skill(path)
+    profile = (
+        ClaudeMetadataProfile.COMMAND_DIRECTORY_SKILL
+        if directory_skill is not None
+        else ClaudeMetadataProfile.COMMAND
+        if command
+        else ClaudeMetadataProfile.SKILL
+    )
+    plugin_prefixes = _plugin_command_prefixes(path) if profile != ClaudeMetadataProfile.SKILL else None
     issues = [
-        *check_cc001(data, command=command),
+        *check_cc001(data, command=command, profile=profile),
         *check_cc003(data),
-        *check_cc004(data, command=command, plugin_command=plugin_prefixes is not None),
+        *check_cc004(data, command=command, plugin_command=plugin_prefixes is not None, profile=profile),
         *check_cc005(data, body),
         *check_cc007(data),
     ]
-    if command:
+    if profile != ClaudeMetadataProfile.SKILL:
         issues.extend(check_claude_command_name(path))
         if plugin_prefixes is not None:
             issues.extend(_check_plugin_command_alias(data, plugin_prefixes))

@@ -39,13 +39,17 @@ def test_command_context_preserves_metadata_and_body_checks(
 
     findings = [json.loads(line) for line in result.stdout.splitlines()]
     assert result.exit_code == 1, result.output
-    expected = [("CB001", "shell-command", "error"), ("CC004", "paths", "warning")]
+    expected = [("CB001", "shell-command", "error", "claude-code")]
+    hybrid = root_kind == "plugin" and relative == "SKILL.md"
+    if not hybrid:
+        expected.append(("CC004", "paths", "warning", "claude-code"))
+    elif platform is None:
+        expected.extend([("FM001", "description", "error", "agentskills"), ("FM010", "name", "error", "agentskills")])
     if root_kind == "provider":
-        expected.append(("CC004", "name", "warning"))
-    assert sorted((issue["code"], issue["field"], issue["severity"]) for issue in findings) == sorted(expected), (
-        findings
-    )
-    assert all(issue["platform"] == "claude-code" for issue in findings)
+        expected.append(("CC004", "name", "warning", "claude-code"))
+    assert sorted(
+        (issue["code"], issue["field"], issue["severity"], issue["platform"]) for issue in findings
+    ) == sorted(expected), findings
     assert all(issue["source_location"]["path"] == str(command) for issue in findings)
 
 
@@ -61,7 +65,7 @@ def test_agent_subfolder_named_commands_remains_an_agent(tmp_path: Path, cli_run
 
 
 @pytest.mark.parametrize("directory", ["skills/review", "commands/review", "custom/review"])
-def test_command_registration_of_skill_folder_retains_skill_metadata(
+def test_command_directory_profile_preserves_independent_conventional_skill_metadata(
     tmp_path: Path, cli_runner: CliRunner, directory: str
 ) -> None:
     manifest = tmp_path / ".claude-plugin" / "plugin.json"
@@ -75,7 +79,9 @@ def test_command_registration_of_skill_folder_retains_skill_metadata(
 
     findings = [json.loads(line) for line in result.stdout.splitlines()]
     assert result.exit_code == 0, result.output
-    assert any(issue["code"] == "CC001" and issue["field"] == "paths" for issue in findings)
+    assert [(issue["code"], issue["field"]) for issue in findings] == (
+        [("CC001", "paths")] if directory == "skills/review" else []
+    )
     assert not any(issue["code"] == "CC004" for issue in findings)
 
 
