@@ -42,6 +42,10 @@ unavailable. Per-registration alias diagnostics remain a coverage limit.
 
 ## Custom directories require a distinct profile
 
+The [2026-12-09 command-directory review](claude-code-command-directories-2026-12-09.md)
+follows up on this discovery boundary. The remaining discussion records the
+scope and open questions at the time of this alias-only change.
+
 The refreshed [troubleshooting guide](https://code.claude.com/docs/en/plugins/troubleshooting.md)
 still documents `SKILL.md` children beneath custom command directories without
 fully specifying their metadata profile. The pinned implementation clarifies

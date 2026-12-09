@@ -20,7 +20,14 @@ from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
 from .adapters import PlatformAdapter, PlatformPluginDiscovery, PluginLayout, matches_file
-from .boundary.component_references import ComponentKind, ComponentReference, component_references_from_raw
+from .boundary.component_references import (
+    CommandReference,
+    ComponentKind,
+    ComponentReference,
+    command_references_from_raw,
+    component_references_from_raw,
+)
+from .claude_command_context import plugin_command_context, plugin_command_subtree_paths, registered_plugin_skill
 from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
 from .plugin_manifest import _load_plugin_json
@@ -116,7 +123,7 @@ class PluginManifest:
 
     plugin_root: Path
     agents: list[str] | None = None
-    commands: list[str] | None = None
+    commands: tuple[CommandReference, ...] | None = None
     skills: list[str] | None = None
 
     @property
@@ -146,7 +153,10 @@ def _parse_plugin_manifest(plugin_root: Path) -> PluginManifest:
         return None if references is None else [reference.path for reference in references]
 
     return PluginManifest(
-        plugin_root=plugin_root, agents=_extract("agents"), commands=_extract("commands"), skills=_extract("skills")
+        plugin_root=plugin_root,
+        agents=_extract("agents"),
+        commands=command_references_from_raw(raw.get("commands")),
+        skills=_extract("skills"),
     )
 
 
@@ -193,12 +203,20 @@ def _discover_plugin_paths(manifest: PluginManifest) -> list[Path]:
         discovered.update(_discover_manifest_skill_paths(root, manifest.skills))
     discovered.update(path.parent for path in _glob_excluding(root, "skills/*/SKILL.md"))
 
-    for field, path_list in (("agents", manifest.agents), ("commands", manifest.commands)):
-        if path_list is None:
-            discovered.update(_glob_excluding(root, f"{field}/**/*.md"))
-            continue
-        for rel in path_list:
-            discovered.update(ComponentReference(rel).resolve(root, field).paths)
+    if manifest.agents is None:
+        discovered.update(_glob_excluding(root, "agents/**/*.md"))
+    else:
+        for rel in manifest.agents:
+            discovered.update(ComponentReference(rel).resolve(root, "agents").paths)
+    commands = manifest.commands
+    if commands is None:
+        commands = (CommandReference(ComponentReference("./commands")),)
+    discovered.update(
+        target.path
+        for reference in commands
+        for target in reference.resolve(root).targets
+        if not _is_within_excluded_dir(target.path.relative_to(root))
+    )
 
     discovered.add(root)
     # A root SKILL.md is a fallback only; it is not another active skill
@@ -212,6 +230,21 @@ def _discover_plugin_paths(manifest: PluginManifest) -> list[Path]:
         discovered.add(root / "CLAUDE.md")
 
     return sorted(discovered)
+
+
+def _plugin_subtree_paths(directory: Path, command_paths: Sequence[Path]) -> list[Path]:
+    """Keep independent plugin component roles in a selected command subtree."""
+    selected = set(command_paths)
+    root = find_plugin_dir(directory)
+    if root is not None:
+        base = Path(os.path.normpath(directory.absolute()))
+        for target in _discover_plugin_paths(_parse_plugin_manifest(root)):
+            identity = Path(os.path.normpath(target.absolute()))
+            if identity.is_relative_to(base):
+                selected.add(directory / identity.relative_to(base))
+    if _is_skill_folder(directory) and directory / "SKILL.md" not in selected:
+        selected.add(directory)
+    return sorted(selected)
 
 
 # ---------------------------------------------------------------------------
@@ -444,6 +477,13 @@ def _discover_validatable_paths(directory: Path) -> list[Path]:
     if context == ScanContext.PROVIDER:
         return _discover_provider_paths(directory)
 
+    if (commands := plugin_command_subtree_paths(directory)) is not None:
+        return [
+            path
+            for path in _plugin_subtree_paths(directory, commands)
+            if not _is_within_excluded_dir(path.relative_to(directory))
+        ]
+
     if _is_skill_folder(directory):
         return [directory]
 
@@ -588,8 +628,10 @@ def _manifest_filter_type_is_malformed(raw_manifest: dict | None, filter_type: s
 def _manifest_filter_type_paths(
     directory: Path, filter_type: str | None, adapter: PlatformAdapter | None
 ) -> list[Path]:
-    if adapter is None or adapter.id() != "claude_code" or detect_scan_context(directory) != ScanContext.PLUGIN:
+    if adapter is None or adapter.id() != "claude_code":
         return []
+    if detect_scan_context(directory) != ScanContext.PLUGIN:
+        return _command_subtree_skill_filter(directory, filter_type)
     manifest = _parse_plugin_manifest(directory)
     manifest_path = directory / ".claude-plugin" / "plugin.json"
     raw_manifest = _load_plugin_json(directory)
@@ -600,7 +642,7 @@ def _manifest_filter_type_paths(
             declared_paths = manifest.agents
         case "commands":
             kind = "commands"
-            declared_paths = manifest.commands
+            declared_paths = [reference.source.path for reference in manifest.commands or ()]
         case "skills":
             kind = "skills"
             declared_paths = manifest.skills
@@ -608,12 +650,39 @@ def _manifest_filter_type_paths(
             return []
     if _manifest_filter_type_is_malformed(raw_manifest, filter_type):
         return [manifest_path]
-    declared_paths = declared_paths or []
+    if kind == "commands":
+        return _manifest_command_filter_paths(
+            directory, manifest.commands or (), command_map=isinstance((raw_manifest or {}).get("commands"), dict)
+        )
+    return _manifest_component_filter_paths(directory, kind, declared_paths or [])
+
+
+def _manifest_command_filter_paths(
+    directory: Path, references: tuple[CommandReference, ...], *, command_map: bool
+) -> list[Path]:
+    """Resolve command filters with their file-only map provenance intact."""
+    manifest_path = directory / ".claude-plugin" / "plugin.json"
     # Command maps can contain inline entries with no source path. Retain the
     # manifest target so filtering does not hide invalid map-entry contracts.
-    targets: list[Path] = (
-        [manifest_path] if kind == "commands" and isinstance((raw_manifest or {}).get("commands"), dict) else []
-    )
+    targets: list[Path] = [manifest_path] if command_map else []
+    for reference in references:
+        resolved_commands = reference.resolve(directory)
+        if resolved_commands.valid:
+            targets.extend(
+                target.path
+                for target in resolved_commands.targets
+                if not _is_foreign_provider_target(target.path, directory)
+                and not _is_within_excluded_dir(target.path.relative_to(directory))
+            )
+        elif reference.source.resolve_target(directory) is not None:
+            targets.append(manifest_path)
+    return targets
+
+
+def _manifest_component_filter_paths(directory: Path, kind: ComponentKind, declared_paths: list[str]) -> list[Path]:
+    """Resolve skill/agent filters using their existing component semantics."""
+    manifest_path = directory / ".claude-plugin" / "plugin.json"
+    targets: list[Path] = []
     directory_root = directory.resolve()
     for declared_path in declared_paths:
         target = directory / declared_path
@@ -634,6 +703,24 @@ def _manifest_filter_type_paths(
     return targets
 
 
+def _command_subtree_skill_filter(directory: Path, filter_type: str | None) -> list[Path]:
+    """Retain ordinary skill registrations beneath a command collection filter."""
+    if filter_type != "skills" or plugin_command_subtree_paths(directory) is None:
+        return []
+    root = find_plugin_dir(directory)
+    if root is None:
+        return []
+    plugin = Path(os.path.normpath(root.absolute()))
+    targets: list[Path] = []
+    for target in _plugin_subtree_paths(directory, ()):
+        if _is_foreign_provider_target(target, directory) or _is_within_excluded_dir(target.relative_to(directory)):
+            continue
+        source = target / "SKILL.md" if target.is_dir() else target
+        if registered_plugin_skill(Path(os.path.normpath(source.absolute())), plugin):
+            targets.append(target)
+    return targets
+
+
 def _is_claude_marketplace_root(target: Path) -> bool:
     return (target / ".claude-plugin" / "marketplace.json").is_file()
 
@@ -650,6 +737,8 @@ def _is_foreign_provider_target(target: Path, directory: Path) -> bool:
 def _matches_semantic_target(adapter: PlatformAdapter, target: Path, directory: Path) -> bool:
     if _is_foreign_provider_target(target, directory):
         return False
+    if adapter.id() == "claude_code" and plugin_command_context(target) is not None:
+        return True
     if (target / ".claude-plugin" / "plugin.json").is_file() or _is_claude_marketplace_root(target):
         return True
     if _is_manifest_declared_target(target, directory):
@@ -749,6 +838,16 @@ def _resolve_filter_and_expand_paths(
     expanded_paths: list[Path] = []
     is_batch = False
     for path in paths:
+        if (
+            filter_type == "commands"
+            and path.is_dir()
+            and detect_scan_context(path) != ScanContext.PLUGIN
+            and (command_paths := plugin_command_subtree_paths(path)) is not None
+        ):
+            matched = [target for target in command_paths if not _is_within_excluded_dir(target.relative_to(path))]
+            expanded_paths.extend(_platform_matching_paths(matched, path, platform_adapter, platform_adapters))
+            is_batch = True
+            continue
         resolved_glob = _resolve_filter_glob(path, filter_glob, filter_type)
         if resolved_glob is not None and path.is_dir():
             matched = _glob_excluding(path, resolved_glob)
