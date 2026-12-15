@@ -122,6 +122,7 @@
         "ElicitationResult",
         "FileChanged",
         "InstructionsLoaded",
+        "Interrupt",
         "MessageDisplay",
         "Notification",
         "PermissionDenied",
@@ -151,8 +152,8 @@
         "WorktreeRemove"
       ],
       "x-audited": {
-        "date": "2026-12-06",
-        "source": "https://code.claude.com/docs/en/hooks.md#hook-events"
+        "date": "2026-12-15",
+        "source": ".claude/vendor/sources/hooks-2026-12-15-0206-999110e1f6797dc3e3c7057760ad7a064f0f634e175ac89fc0c2e0c5280a94ad.md"
       }
     },
     "HK003.valid_hook_types": {
