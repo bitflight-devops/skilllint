@@ -38,10 +38,10 @@ from skilllint.rules.pl_series import (
 from skilllint.rules.pr_series import check_pr001, check_pr002, check_pr005
 from skilllint.scan_runtime import (
     _build_gitignore_set,
-    _find_anchor_dir,
     _glob_excluding,
     _is_ignored,
     _load_ignore_patterns,
+    find_link_scope_plugin_dir as _scan_find_link_scope_plugin_dir,
     find_marketplace_dir,
     find_plugin_dir,
 )
@@ -140,7 +140,6 @@ def _should_skip_claude_validate() -> bool:
 # (developers.openai.com/codex/plugins/build.md#plugin-structure).
 CLAUDE_PLUGIN_MANIFEST = ".claude-plugin/plugin.json"
 CODEX_PLUGIN_MANIFEST = ".codex-plugin/plugin.json"
-_LINK_SCOPE_PLUGIN_MARKERS: tuple[str, ...] = (CLAUDE_PLUGIN_MANIFEST, CODEX_PLUGIN_MANIFEST)
 # Plugin directories an agent reads from the installed copy. READMEs, CLAUDE.md,
 # AGENTS.md and docs/ are read in the source repository, so LK004 skips them.
 LK004_SCOPE_DIRS: tuple[str, ...] = ("agents", "skills", "commands")
@@ -153,10 +152,9 @@ def find_link_scope_plugin_dir(path: Path) -> Path | None:
         path: Path to start searching from (file or directory).
 
     Returns:
-        The deepest ancestor holding any of ``_LINK_SCOPE_PLUGIN_MARKERS``.
+        The deepest ancestor holding any declared copied-plugin layout.
     """
-    roots = [root for marker in _LINK_SCOPE_PLUGIN_MARKERS if (root := _find_anchor_dir(path, marker)) is not None]
-    return max(roots, key=lambda root: len(root.parts)) if roots else None
+    return _scan_find_link_scope_plugin_dir(path)
 
 
 class PluginLinkEscapeValidator:
@@ -356,6 +354,42 @@ class PluginStructureValidator:
     is not available by skipping validation.
     """
 
+    @staticmethod
+    def _resolve_manifest_targets(path: Path) -> tuple[Path | None, Path | None]:
+        """Return ``(plugin_dir, plugin_json_path)`` without letting non-Claude manifests leak up-tree."""
+        if path.is_file():
+            normalized = Path(os.path.normpath(path.absolute()))
+            if normalized.parent.name == ".claude-plugin" and normalized.name in {"plugin.json", "marketplace.json"}:
+                plugin_dir = normalized.parent.parent
+                plugin_json_path = (
+                    normalized if normalized.name == "plugin.json" else plugin_dir / ".claude-plugin" / "plugin.json"
+                )
+                return plugin_dir, plugin_json_path
+            is_foreign_provider_overlay = normalized.parent.name.startswith(".") and normalized.parent.name.endswith(
+                "-plugin"
+            )
+            if normalized.name == "plugin.json" and not is_foreign_provider_overlay:
+                return None, path
+            return None, None
+        plugin_dir = find_plugin_dir(path) or find_marketplace_dir(path)
+        plugin_json_path = plugin_dir / ".claude-plugin" / "plugin.json" if plugin_dir is not None else None
+        return plugin_dir, plugin_json_path
+
+    @staticmethod
+    def _append_local_manifest_issues(
+        plugin_json_path: Path,
+        errors: list[ValidationIssue],
+        warnings: list[ValidationIssue],
+        info: list[ValidationIssue],
+    ) -> bool:
+        """Append manifest and command issues; return True when fatal PL002 stops validation."""
+        for batch in (_check_plugin_manifest(plugin_json_path), _manifest_command_issues(plugin_json_path)):
+            grouped = _group_manifest_issues(batch)
+            errors.extend(grouped["error"])
+            warnings.extend(grouped["warning"])
+            info.extend(grouped["info"])
+        return any(issue.code == PL002 for issue in errors)
+
     def validate(self, path: Path) -> ValidationResult:
         """Validate plugin structure using claude CLI.
 
@@ -369,31 +403,13 @@ class PluginStructureValidator:
         warnings: list[ValidationIssue] = []
         info: list[ValidationIssue] = []
 
-        # Find plugin directory (contains .claude-plugin/plugin.json), falling
-        # back to a marketplace-only root (contains .claude-plugin/
-        # marketplace.json but no plugin.json anywhere in its ancestry) so
-        # PL006 is reachable there too (skilllint#118). Plugin anchor is
-        # tried first: a nested plugin root must resolve to itself, not to
-        # an ancestor's marketplace.json.
-        plugin_dir = find_plugin_dir(path) or find_marketplace_dir(path)
-        # A directly supplied manifest has the same local checks even when it
-        # has no .claude-plugin ancestor. Other JSON kinds keep their own owners.
-        plugin_json_path = (
-            path
-            if path.name == "plugin.json"
-            else (plugin_dir / ".claude-plugin" / "plugin.json" if plugin_dir is not None else None)
-        )
-        if plugin_json_path is not None and (path.name == "plugin.json" or plugin_json_path.exists()):
-            local_issues = _group_manifest_issues(_check_plugin_manifest(plugin_json_path))
-            errors.extend(local_issues["error"])
-            warnings.extend(local_issues["warning"])
-            info.extend(local_issues["info"])
-            command_issues = _group_manifest_issues(_manifest_command_issues(plugin_json_path))
-            errors.extend(command_issues["error"])
-            warnings.extend(command_issues["warning"])
-            info.extend(command_issues["info"])
-            if any(issue.code == PL002 for issue in errors):
-                return ValidationResult(passed=False, errors=errors, warnings=warnings, info=info)
+        plugin_dir, plugin_json_path = self._resolve_manifest_targets(path)
+        if (
+            plugin_json_path is not None
+            and plugin_json_path.is_file()
+            and self._append_local_manifest_issues(plugin_json_path, errors, warnings, info)
+        ):
+            return ValidationResult(passed=False, errors=errors, warnings=warnings, info=info)
 
         if plugin_dir is None:
             return ValidationResult(passed=not errors, errors=errors, warnings=warnings, info=info)

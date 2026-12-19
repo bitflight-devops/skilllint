@@ -273,3 +273,40 @@ def test_third_party_plugin_root_contract_blocks_other_broad_adapter(tmp_path: P
         [skill], None, None, platform_adapter=owner, platform_adapters=adapters
     )
     assert direct_paths == [skill]
+
+
+def test_is_plugin_layout_root_and_link_scope_use_declared_adapter_layouts(tmp_path: Path) -> None:
+    """Layout helpers consume PlatformPluginDiscovery.plugin_layouts() directly."""
+    from skilllint.scan_runtime import find_link_scope_plugin_dir, is_plugin_layout_root
+
+    class CustomOverlayAdapter:
+        def id(self) -> str:
+            return "codex"
+
+        def path_patterns(self) -> list[str]:
+            return ["**/skills/*/SKILL.md"]
+
+        def applicable_rules(self) -> set[str]:
+            return {"SK", "LK"}
+
+        def constraint_scopes(self) -> set[str]:
+            return {"shared"}
+
+        def validate(self, path: Path) -> list[dict]:
+            return []
+
+        def plugin_layouts(self) -> tuple[PluginLayout, ...]:
+            return (PluginLayout(".custom-codex/plugin.json", validation_target="manifest"),)
+
+    plugin_root = tmp_path / "custom-plugin"
+    manifest = plugin_root / ".custom-codex" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text('{"name": "custom"}')
+    nested = plugin_root / "skills" / "one" / "SKILL.md"
+    nested.parent.mkdir(parents=True)
+    nested.write_text("---\ndescription: demo\n---\n")
+
+    adapter = CustomOverlayAdapter()
+    assert is_plugin_layout_root(plugin_root, adapters=(adapter,))
+    assert not is_plugin_layout_root(plugin_root / "skills", adapters=(adapter,))
+    assert find_link_scope_plugin_dir(nested, adapters=(adapter,)) == plugin_root
