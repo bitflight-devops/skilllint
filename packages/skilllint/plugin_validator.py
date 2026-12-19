@@ -73,6 +73,7 @@ from skilllint.output import print_panel, print_table
 from skilllint.policy import (  # noqa: F401 - compatibility re-exports
     DEFAULT_THRESHOLDS,
     IgnoreConfig,
+    PresetName,
     ValidationPolicy,
     _filter_result_by_ignore,
     _is_suppressed,
@@ -84,6 +85,8 @@ from skilllint.policy import (  # noqa: F401 - compatibility re-exports
     _parse_thresholds,
     _resolve_ignore_config,
     _resolve_policy,
+    is_rule_enabled,
+    merge_cli_preset,
 )
 from skilllint.record_export import (
     build_svg_title as _build_svg_title,
@@ -121,7 +124,12 @@ from skilllint.scan_runtime import (
 )
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD
 from skilllint.validators.claude_skill_body import ClaudeSkillBodyValidator
-from skilllint.validators.content import ComplexityValidator, DescriptionValidator, MarkdownTokenCounter
+from skilllint.validators.content import (
+    ComplexityValidator,
+    DescriptionValidator,
+    MarkdownProseValidator,
+    MarkdownTokenCounter,
+)
 from skilllint.validators.frontmatter import (  # noqa: F401 - compatibility re-exports
     NAME_PATTERN,
     ClaudeCommandMapNameValidator,
@@ -489,6 +497,35 @@ def get_staged_files() -> list[Path]:
 # ============================================================================
 
 
+def _name_bearing_validators(path: Path, file_type: FileType, platform: str | None) -> list[Validator]:
+    fm_req = _frontmatter_requirement(path)
+    if fm_req == _FrontmatterRequirement.EXEMPT:
+        return []
+    validators: list[Validator] = []
+    if fm_req == _FrontmatterRequirement.REQUIRED or _file_has_frontmatter(path):
+        validators.extend((
+            FrontmatterValidator(platform=platform),
+            DescriptionValidator(file_type=file_type, platform=platform),
+        ))
+    validators.append(NamespaceReferenceValidator())
+    if file_type == FileType.SKILL:
+        # AS-series rules enforce the AgentSkills specification, which governs SKILL.md only.
+        if platform != "claude-code":
+            validators.append(AsSeriesValidator())
+        validators.extend((
+            ComplexityValidator(),
+            InternalLinkValidator(),
+            ProgressiveDisclosureValidator(),
+            MarkdownProseValidator(file_type=FileType.SKILL, platform=platform),
+        ))
+        if platform == "claude-code":
+            validators.append(ClaudeSkillBodyValidator())
+    elif file_type == FileType.COMMAND:
+        # Legacy commands share Claude's skill preprocessing contract even without frontmatter.
+        validators.append(ClaudeSkillBodyValidator())
+    return validators
+
+
 def _get_validators_for_path(path: Path, *, platform: str | None = None) -> list[Validator]:
     """Return validators to run for the given path based on file type.
 
@@ -502,40 +539,18 @@ def _get_validators_for_path(path: Path, *, platform: str | None = None) -> list
     platform = platform.replace("_", "-") if platform is not None else None
     file_type = FileType.detect_file_type(path)
     validators: list[Validator] = [SymlinkTargetValidator()]
-    # A file can have a skill/agent metadata role and also supply a mapped
-    # command. Inspect that declaration without reclassifying its metadata.
-    validators.extend([ClaudeCommandMapNameValidator()] if file_type in {FileType.SKILL, FileType.AGENT} else [])
+    if file_type in {FileType.SKILL, FileType.AGENT}:
+        validators.append(ClaudeCommandMapNameValidator())
 
     if file_type in _NAME_BEARING_FILE_TYPES:
-        fm_req = _frontmatter_requirement(path)
-        if fm_req == _FrontmatterRequirement.EXEMPT:
-            return validators
-        if fm_req == _FrontmatterRequirement.REQUIRED or _file_has_frontmatter(path):
-            validators.extend([
-                FrontmatterValidator(platform=platform),
-                DescriptionValidator(file_type=file_type, platform=platform),
-            ])
-        validators.append(NamespaceReferenceValidator())
-        # AS-series rules enforce the AgentSkills specification, which governs
-        # SKILL.md and nothing else. Agent files are a harness extension the
-        # spec does not define, so running AS rules on them is a category error
-        # regardless of what an individual rule happens to check.
-        if file_type == FileType.SKILL and platform != "claude-code":
-            validators.append(AsSeriesValidator())
-        if file_type == FileType.SKILL:
-            validators.extend([ComplexityValidator(), InternalLinkValidator(), ProgressiveDisclosureValidator()])
-            if platform == "claude-code":
-                validators.append(ClaudeSkillBodyValidator())
-        elif file_type == FileType.COMMAND:
-            # Legacy commands share Claude's skill preprocessing contract,
-            # including files that omit optional YAML metadata entirely.
-            validators.append(ClaudeSkillBodyValidator())
+        validators.extend(_name_bearing_validators(path, file_type, platform))
     elif file_type == FileType.PLUGIN:
         validators.extend((
             PluginStructureValidator(),
             PluginRegistrationValidator(),
             PluginAgentFrontmatterValidator(),
             PluginLinkEscapeValidator(platform=platform),
+            MarkdownProseValidator(file_type=FileType.PLUGIN, platform=platform),
         ))
     elif file_type == FileType.HOOK_CONFIG:
         validators.append(HookValidator())
@@ -543,6 +558,8 @@ def _get_validators_for_path(path: Path, *, platform: str | None = None) -> list
         pass
     elif file_type in {FileType.CLAUDE_MD, FileType.REFERENCE, FileType.MARKDOWN}:
         validators.append(MarkdownTokenCounter())
+        if file_type == FileType.REFERENCE:
+            validators.append(MarkdownProseValidator(file_type=FileType.REFERENCE, platform=platform))
     else:
         # Unknown file type — return empty list.  The CLI entry point
         # (validate_single_path) checks for this and emits a user-facing
@@ -637,7 +654,9 @@ def _collect_validator_results(
     reported_plugin_structure_counts: dict[str | tuple[str, str], int] = {}
     for validator in validators:
         name = type(validator).__name__
-        if policy is not None and isinstance(validator, (ComplexityValidator, AsSeriesValidator)):
+        if policy is not None and isinstance(
+            validator, (ComplexityValidator, AsSeriesValidator, MarkdownProseValidator)
+        ):
             result = validator.validate(path, policy)
         else:
             result = validator.validate(path)
@@ -710,6 +729,7 @@ def validate_single_path(
     per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
     fixes_out: list[AppliedFix] | None = None,
     platform: str | None = None,
+    preset: PresetName | None = None,
 ) -> FileResults:
     """Validate a single path and return results grouped by file.
 
@@ -765,6 +785,7 @@ def validate_single_path(
         per_run_policy_cache=per_run_policy_cache,
         fixes_out=fixes_out,
         platform=platform,
+        preset=preset,
     )
 
 
@@ -777,6 +798,7 @@ def _validate_selected_path(
     per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
     fixes_out: list[AppliedFix] | None = None,
     platform: str | None = None,
+    preset: PresetName | None = None,
 ) -> FileResults:
     """Execute selected validators through the shared policy and fixing owner.
 
@@ -793,7 +815,10 @@ def _validate_selected_path(
         per_run_policy_cache if per_run_policy_cache is not None else {}
     )
     policy, _policy_root = _resolve_policy(path, policy_cache)
-    policy = ValidationPolicy(policy.thresholds, policy.severity, ignore_config)
+    policy = merge_cli_preset(
+        ValidationPolicy(policy.thresholds, policy.severity, ignore_config, preset=policy.preset, enable=policy.enable),
+        preset,
+    )
 
     # raw_codes carries every issue code found before ignore filtering, so the
     # --fix gate below sees suppressed findings too (ignore = suppress
@@ -826,7 +851,12 @@ def _validate_selected_path(
                 path = outcome.path
                 ignore_config, config_root = _resolve_ignore_config(path, cache)
                 policy, _policy_root = _resolve_policy(path, policy_cache)
-                policy = ValidationPolicy(policy.thresholds, policy.severity, ignore_config)
+                policy = merge_cli_preset(
+                    ValidationPolicy(
+                        policy.thresholds, policy.severity, ignore_config, preset=policy.preset, enable=policy.enable
+                    ),
+                    preset,
+                )
 
             # Re-validate after fixes, at the path the file has now
             if outcome.applied:
@@ -1043,6 +1073,7 @@ def validate_unfiltered_path(
     per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
     fixes_out: list[AppliedFix] | None = None,
     sourced_seen: set[str] | None = None,
+    preset: PresetName | None = None,
 ) -> FileResults:
     """Run shared checks once and every applicable installed harness contract.
 
@@ -1066,6 +1097,7 @@ def validate_unfiltered_path(
             per_run_policy_cache=policy_cache,
             fixes_out=fixes_out,
             platform=fix_platform,
+            preset=preset,
         )
     combined: FileResults = {}
     for target, initial_results in initial.items():
@@ -1078,6 +1110,7 @@ def validate_unfiltered_path(
                 verbose=verbose,
                 per_run_cache=ignore_cache,
                 per_run_policy_cache=policy_cache,
+                preset=preset,
             )[target]
         matching = _matching_adapters(target, adapters)
         has_claude_profile = is_skill_md(target) and any(adapter.id() == "claude_code" for adapter in matching)
@@ -1108,6 +1141,7 @@ def validate_unfiltered_path(
                         per_run_cache=ignore_cache,
                         per_run_policy_cache=policy_cache,
                         platform=platform,
+                        preset=preset,
                     )[target]
                 results.extend((name, _scoped_result(result, platform)) for name, result in runtime_results)
         combined[target] = _unique_scoped_results(results, sourced_seen=sourced_seen)
@@ -1157,6 +1191,7 @@ def _platform_core_issues(
     *,
     policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
     platform: str | None = None,
+    preset: PresetName | None = None,
 ) -> list[ValidationIssue]:
     """Collect non-AS core findings once for projection through adapters.
 
@@ -1179,7 +1214,9 @@ def _platform_core_issues(
     if normalized_path != path:
         validators = _get_validators_for_path(normalized_path, platform=platform)
     validators = [validator for validator in validators if not isinstance(validator, AsSeriesValidator)]
-    file_results = _validate_selected_path(normalized_path, validators, fix=False, per_run_policy_cache=policy_cache)
+    file_results = _validate_selected_path(
+        normalized_path, validators, fix=False, per_run_policy_cache=policy_cache, preset=preset
+    )
     return [
         issue
         for validator_results in file_results.values()
@@ -1247,6 +1284,7 @@ def validate_file(
     adapters: dict,
     platform_override: str | None = None,
     policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
+    preset: PresetName | None = None,
 ) -> list[dict]:
     """Dispatch explicit-platform validation using adapter routing contracts.
 
@@ -1259,7 +1297,13 @@ def validate_file(
     """
     if platform_override is None:
         results = validate_unfiltered_path(
-            path, adapters=adapters, check=True, fix=False, verbose=True, per_run_policy_cache=policy_cache
+            path,
+            adapters=adapters,
+            check=True,
+            fix=False,
+            verbose=True,
+            per_run_policy_cache=policy_cache,
+            preset=preset,
         )
         return [
             _issue_to_violation(issue)
@@ -1281,7 +1325,7 @@ def validate_file(
     violations = _filter_platform_violations(skill_violations, adapter)
 
     platform = platform_override.replace("_", "-")
-    core_issues = _platform_core_issues(path, policy_cache=resolved_policy_cache, platform=platform)
+    core_issues = _platform_core_issues(path, policy_cache=resolved_policy_cache, platform=platform, preset=preset)
     _logger.debug("Validating %s with adapter %s", path, adapter.id())
     adapter_violations = _adapter_native_violations(path, adapter, policy_cache=resolved_policy_cache)
     adapter_violations.extend(_issue_to_violation(issue) for issue in core_issues)
@@ -1611,6 +1655,7 @@ def main(
     json_output: bool = False,
     output_format: Literal["full", "json-lines", "concise", "github", "gitlab", "junit"] | None = None,
     color: ColorMode | None = None,
+    preset: PresetName | None = None,
     action_report: Callable[[CheckRun | list[tuple[int, Path]]], None] | None = None,
 ) -> None:
     """Validate Claude Code plugins, skills, agents, and commands."""
@@ -1668,6 +1713,7 @@ def main(
                     per_run_policy_cache=per_run_policy_cache,
                     fixes_out=fixes_out,
                     sourced_seen=sourced_seen if not fix else None,
+                    preset=preset,
                 )
 
         if formatted_output or action_report is not None:
@@ -1678,7 +1724,7 @@ def main(
                 verbose=verbose,
                 platform_override=platform_override,
                 validate_single_path=_validate_with_cache,
-                validate_file=lambda p, a, o: validate_file(p, a, o, policy_cache=per_run_policy_cache),
+                validate_file=lambda p, a, o: validate_file(p, a, o, policy_cache=per_run_policy_cache, preset=preset),
                 violations_to_result=violations_to_result,
                 adapters=ADAPTERS,
                 include_gitignore=include_gitignore,
@@ -1694,7 +1740,7 @@ def main(
             show_summary=show_summary,
             platform_override=platform_override,
             validate_single_path=_validate_with_cache,
-            validate_file=lambda p, a, o: validate_file(p, a, o, policy_cache=per_run_policy_cache),
+            validate_file=lambda p, a, o: validate_file(p, a, o, policy_cache=per_run_policy_cache, preset=preset),
             violations_to_result=violations_to_result,
             adapters=ADAPTERS,
             record_console=record_console,
@@ -1801,6 +1847,8 @@ def _show_rules_list(
     for rule in rules:
         sev_color = severity_colors.get(rule.severity, "white")
         summary = rule.docstring.split("\n")[0].lstrip("#").strip() if rule.docstring else ""
+        if not rule.default_enabled:
+            summary = f"{summary} [opt-in: recommended]"
         fixable = "[green]Yes[/green]" if rule.fixable else "No"
         table.add_row(
             _Text(rule.id), f"[{sev_color}]{rule.severity}[/{sev_color}]", _Text(rule.category), fixable, _Text(summary)
@@ -1879,7 +1927,10 @@ def _show_rule_doc(rule_id: str, *, console: _Console) -> None:
 
     console.print()
     console.print(f"[bold]{entry.id}[/bold] — [{sev_color}]{entry.severity}[/{sev_color}]")
-    console.print(f"[dim]Category: {entry.category} | Platforms: {', '.join(entry.platforms)}[/dim]")
+    default_state = "default" if entry.default_enabled else "opt-in (--preset recommended)"
+    console.print(
+        f"[dim]Category: {entry.category} | Platforms: {', '.join(entry.platforms)} | Default: {default_state}[/dim]"
+    )
     console.print()
     resolved_doc = _resolve_example_markers(entry.docstring)
     # Markdown's nested list/table renderers can wrap or hide link targets even
@@ -1974,6 +2025,14 @@ def check_cmd(
             help="Report format: full (human), json-lines, concise, github (annotations), gitlab (Code Quality JSON), or junit (XML).",
         ),
     ] = None,
+    preset: Annotated[
+        Literal["default", "recommended"] | None,
+        typer.Option(
+            "--preset",
+            metavar="PRESET",
+            help="Rule preset: default (spec and bug checks only) or recommended (includes opt-in portability rules).",
+        ),
+    ] = None,
 ) -> None:
     """Validate Claude Code plugins, skills, agents, and commands."""
     main(
@@ -1994,6 +2053,7 @@ def check_cmd(
         json_output=json_output,
         output_format=output_format,
         color=color,
+        preset=preset,
     )
 
 

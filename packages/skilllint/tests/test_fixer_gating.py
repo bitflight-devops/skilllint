@@ -213,6 +213,7 @@ _ALL_VALIDATOR_CLASSES: list[type] = [
     pv.DescriptionValidator,
     pv.ComplexityValidator,
     pv.MarkdownTokenCounter,
+    pv.MarkdownProseValidator,
     pv.AsSeriesValidator,
 ]
 

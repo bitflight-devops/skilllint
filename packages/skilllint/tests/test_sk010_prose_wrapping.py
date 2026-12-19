@@ -1,0 +1,306 @@
+"""Tests for SK010 (mid-sentence hard-wrapped Markdown prose) and --preset recommended."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+from hypothesis import given, settings, strategies as st
+from typer.testing import CliRunner
+
+from skilllint.file_types import FileType
+from skilllint.plugin_validator import MarkdownProseValidator, ValidationPolicy, app
+from skilllint.reporting_full import _verified_lines
+from skilllint.rules.sk_series import _SK010_MIN_LINE_LENGTH, check_sk010
+
+
+def _wrapped_paragraph() -> str:
+    return (
+        "This documentation paragraph intentionally crosses the wrap width without punctuation\n"
+        "and continues cleanly on the following line of the same paragraph.\n"
+    )
+
+
+class TestCheckSk010Direct:
+    """Direct interface tests for check_sk010."""
+
+    def test_detects_mid_sentence_wrap_with_exact_source_location(self, tmp_path: Path) -> None:
+        skill = tmp_path / "SKILL.md"
+        content = "---\nname: demo\ndescription: Use when testing wrapped prose.\n---\n\n" + _wrapped_paragraph()
+        skill.write_text(content, encoding="utf-8")
+
+        issues = check_sk010(content, skill)
+
+        assert len(issues) == 1
+        issue = issues[0]
+        assert issue.code == "SK010"
+        assert issue.severity == "warning"
+        assert issue.source_location is not None
+        assert issue.source_location.path == skill
+        assert issue.source_location.start is not None
+        assert issue.source_location.start.line == 6
+        assert issue.source_location.start.column == 1
+        lines = _verified_lines(issue.source_location, {})
+        assert lines is not None
+        assert lines[5].startswith("This documentation paragraph intentionally crosses")
+
+    def test_preserves_form_feed_line_numbers_and_crlf_digest_for_reporting(self, tmp_path: Path) -> None:
+        skill = tmp_path / "SKILL.md"
+        raw_bytes = (
+            b"---\r\nname: demo\r\ndescription: Use when testing.\r\n---\r\n\r\n"
+            b"Intro paragraph with form feed\x0cseparator.\r\n\r\n"
+            b"Second paragraph with emoji \xf0\x9f\x8e\x89 wraps cleanly without punctuation\r\n"
+            b"onto the continuation line in this document.\r\n"
+        )
+        skill.write_bytes(raw_bytes)
+        content = skill.read_text(encoding="utf-8")
+
+        issues = check_sk010(content, skill)
+
+        assert len(issues) == 1
+        loc = issues[0].source_location
+        assert loc is not None
+        assert loc.start is not None
+        # Form feed stays single-char non-LF so line 8 matches Path.read_text().split("\n").
+        assert loc.start.line == 8
+        verified = _verified_lines(loc, {})
+        assert verified is not None
+        assert verified[loc.start.line - 1].startswith("Second paragraph with emoji")
+
+    def test_unclosed_frontmatter_returns_no_issues(self, tmp_path: Path) -> None:
+        skill = tmp_path / "SKILL.md"
+        content = "---\nname: demo\n" + _wrapped_paragraph()
+
+        assert check_sk010(content, skill) == []
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            # Fenced code block (``` and ~~~)
+            "```markdown\n" + _wrapped_paragraph() + "```\n",
+            "~~~\n" + _wrapped_paragraph() + "~~~\n",
+            # Indented code block
+            "    This indented code block line is definitely longer than forty five characters\n    continuation\n",
+            # GFM table
+            "| Column One Header Longer Than Forty Five Chars | Column Two |\n| --- | --- |\n",
+            # ATX and Setext headings
+            "# This heading line is deliberately longer than forty five characters\nNext sentence.\n",
+            "This setext heading line is deliberately longer than forty five chars\n=====\n",
+            # Blockquote and list item
+            "> This blockquote line is deliberately longer than forty five characters\n> continues here.\n",
+            "- This bullet item line is deliberately longer than forty five characters\n  continues here.\n",
+            # List item follower
+            "Read the setup instructions carefully before running the migration script\n- step one\n",
+            # Explicit Markdown hard breaks (two trailing spaces or trailing backslash)
+            "This line intentionally uses a two space hard break at the end  \nand continues cleanly.\n",
+            "This line intentionally uses a backslash hard break at the end\\\nand continues cleanly.\n",
+            # Trailing URL
+            "See the specification at https://example.com/some/very/long/documentation/path\nand continue.\n",
+            # Short lines below _SK010_MIN_LINE_LENGTH
+            "Short first line without period\nand short second line.\n",
+            # Sentence punctuation or comma before line break
+            "This sentence ends cleanly with a period before the next line.\nAnother sentence follows.\n",
+            "This clause ends cleanly with a comma before the next line,\nand continues cleanly.\n",
+            # Numbered unfenced code follower
+            "references = </Factory/prototypes/SharedAssetBundleExample>\n22        ) {\n",
+            # HTML comment
+            "<!-- This HTML comment spans more than forty five characters\ncontinues here -->\n",
+        ],
+    )
+    def test_non_prose_and_exempt_constructs_are_ignored(self, tmp_path: Path, body: str) -> None:
+        skill = tmp_path / "SKILL.md"
+        content = "---\nname: demo\ndescription: Use when testing.\n---\n\n" + body
+        assert len("Short first line without period") < _SK010_MIN_LINE_LENGTH
+        assert check_sk010(content, skill) == []
+
+
+class TestCheckSk010Properties:
+    """Property-based invariants for check_sk010."""
+
+    @settings(max_examples=40)
+    @given(body=st.text(alphabet=st.characters(blacklist_categories=("Cs",)), min_size=0, max_size=300))
+    def test_arbitrary_text_never_crashes_and_produces_verified_locations(self, body: str) -> None:
+        content = body.replace("\r\n", "\n").replace("\r", "\n")
+        with TemporaryDirectory() as directory:
+            skill = Path(directory) / "prop.md"
+            skill.write_bytes(content.encode("utf-8"))
+
+            issues = check_sk010(content, skill)
+            cache: dict[tuple[Path, str], list[str] | None] = {}
+            for issue in issues:
+                assert issue.code == "SK010"
+                assert issue.source_location is not None
+                assert _verified_lines(issue.source_location, cache) is not None
+
+    @settings(max_examples=25)
+    @given(
+        first=st.text(alphabet="abcdefghijklmnopqrstuvwxyz ", min_size=50, max_size=90),
+        second=st.text(alphabet="abcdefghijklmnopqrstuvwxyz ", min_size=10, max_size=60),
+    )
+    def test_fenced_code_never_emits_sk010(self, first: str, second: str) -> None:
+        skill = Path("fenced.md")
+        content = f"---\nname: demo\ndescription: Use when testing.\n---\n\n```\n{first}\n{second}\n```\n"
+        assert check_sk010(content, skill) == []
+
+
+class TestMarkdownProseValidatorAndPresetCli:
+    """Integration tests for MarkdownProseValidator, --preset, and ignore scoping."""
+
+    def test_default_scan_emits_zero_sk010_and_recommended_enables_it(self, tmp_path: Path) -> None:
+        skill_dir = tmp_path / "skills" / "demo"
+        refs_dir = skill_dir / "references"
+        refs_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing wrapped markdown prose.\n---\n\n" + _wrapped_paragraph(),
+            encoding="utf-8",
+        )
+        (refs_dir / "guide.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        default_res = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(tmp_path)])
+        assert default_res.exit_code == 0, default_res.output
+        assert "SK010" not in default_res.stdout
+
+        rec_res = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(tmp_path)]
+        )
+        assert rec_res.exit_code == 0, rec_res.output
+        items = [json.loads(line) for line in rec_res.stdout.splitlines() if line.startswith("{")]
+        sk010_items = [item for item in items if item.get("code") == "SK010"]
+        assert len(sk010_items) == 2
+
+    def test_plugin_root_references_and_root_skill_do_not_duplicate(self, tmp_path: Path) -> None:
+        plugin_dir = tmp_path / "demo"
+        (plugin_dir / ".claude-plugin").mkdir(parents=True)
+        (plugin_dir / ".claude-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        (plugin_dir / "references").mkdir()
+        (plugin_dir / "references" / "arch.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+        (plugin_dir / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing root skill plugins.\n---\n\n# Demo\n", encoding="utf-8"
+        )
+
+        rec_res = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(plugin_dir)]
+        )
+        assert rec_res.exit_code == 0, rec_res.output
+        items = [json.loads(line) for line in rec_res.stdout.splitlines() if line.startswith("{")]
+        sk010_items = [item for item in items if item.get("code") == "SK010"]
+        assert len(sk010_items) == 1
+
+    def test_dual_manifest_plugin_deduplicates_unfiltered_and_runs_codex_explicit(self, tmp_path: Path) -> None:
+        (tmp_path / ".claude-plugin").mkdir()
+        (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        (tmp_path / ".codex-plugin").mkdir()
+        (tmp_path / ".codex-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        (tmp_path / "references").mkdir()
+        (tmp_path / "references" / "arch.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        unfiltered = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(tmp_path)]
+        )
+        items = [json.loads(line) for line in unfiltered.stdout.splitlines() if line.startswith("{")]
+        assert sum(1 for item in items if item.get("code") == "SK010") == 1
+
+        codex_only = CliRunner().invoke(
+            app,
+            ["check", "--platform", "codex", "--preset", "recommended", "--output-format", "json-lines", str(tmp_path)],
+        )
+        codex_items = [json.loads(line) for line in codex_only.stdout.splitlines() if line.startswith("{")]
+        assert sum(1 for item in codex_items if item.get("code") == "SK010") == 1
+
+    def test_portable_and_codex_manifest_pair_deduplicates_and_checks_root_references_with_skills_dir(
+        self, tmp_path: Path
+    ) -> None:
+        (tmp_path / ".codex-plugin").mkdir()
+        (tmp_path / ".codex-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        (tmp_path / "plugin.json").write_text('{"name": "demo"}')
+        (tmp_path / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing non-fallback root skill.\n---\n\n# Demo\n", encoding="utf-8"
+        )
+        (tmp_path / "skills" / "child").mkdir(parents=True)
+        (tmp_path / "skills" / "child" / "SKILL.md").write_text(
+            "---\nname: child\ndescription: Use when testing child skills.\n---\n\n# Child\n", encoding="utf-8"
+        )
+        (tmp_path / "references").mkdir()
+        (tmp_path / "references" / "arch.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        codex_res = CliRunner().invoke(
+            app,
+            ["check", "--platform", "codex", "--preset", "recommended", "--output-format", "json-lines", str(tmp_path)],
+        )
+        codex_items = [json.loads(line) for line in codex_res.stdout.splitlines() if line.startswith("{")]
+        assert sum(1 for item in codex_items if item.get("code") == "SK010") == 1
+
+    def test_portable_and_cursor_manifest_pair_still_checks_root_references(self, tmp_path: Path) -> None:
+        (tmp_path / ".cursor-plugin").mkdir()
+        (tmp_path / ".cursor-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        (tmp_path / "plugin.json").write_text('{"name": "demo"}')
+        (tmp_path / "references").mkdir()
+        (tmp_path / "references" / "arch.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        res = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(tmp_path)]
+        )
+        items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+        assert sum(1 for item in items if item.get("code") == "SK010") == 1
+
+    def test_claude_plugin_with_skills_dir_and_root_skill_still_checks_plugin_references(self, tmp_path: Path) -> None:
+        plugin_dir = tmp_path / "demo"
+        (plugin_dir / ".claude-plugin").mkdir(parents=True)
+        (plugin_dir / ".claude-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        (plugin_dir / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing shadowed root skill.\n---\n\n# Demo\n", encoding="utf-8"
+        )
+        (plugin_dir / "skills" / "child").mkdir(parents=True)
+        (plugin_dir / "skills" / "child" / "SKILL.md").write_text(
+            "---\nname: child\ndescription: Use when testing child skills.\n---\n\n# Child\n", encoding="utf-8"
+        )
+        (plugin_dir / "references").mkdir()
+        (plugin_dir / "references" / "arch.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        rec_res = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(plugin_dir)]
+        )
+        assert rec_res.exit_code == 0, rec_res.output
+        items = [json.loads(line) for line in rec_res.stdout.splitlines() if line.startswith("{")]
+        assert sum(1 for item in items if item.get("code") == "SK010") == 1
+
+    def test_per_reference_skilllint_ignore_suppresses_only_matching_reference(self, tmp_path: Path) -> None:
+        skill_dir = tmp_path / "skills" / "demo"
+        refs_dir = skill_dir / "references"
+        refs_dir.mkdir(parents=True)
+        (tmp_path / ".skilllint.json").write_text(json.dumps({"preset": "recommended"}))
+        (refs_dir / ".skilllint.json").write_text(json.dumps({"ignore": {"suppressed.md": ["SK010"]}}))
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing per-reference ignore.\n---\n\n# Demo\n", encoding="utf-8"
+        )
+        (refs_dir / "suppressed.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+        (refs_dir / "kept.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        res = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(tmp_path)])
+        items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+        sk010_items = [item for item in items if item.get("code") == "SK010"]
+        assert len(sk010_items) == 1
+        assert sk010_items[0]["field"] == "references/kept.md"
+        assert sk010_items[0]["source_location"]["path"].endswith("kept.md")
+
+    def test_validator_direct_policy_enables_sk010(self, tmp_path: Path) -> None:
+        ref = tmp_path / "references" / "note.md"
+        ref.parent.mkdir()
+        ref.write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        validator = MarkdownProseValidator(file_type=FileType.REFERENCE)
+        assert validator.validate(ref).warnings == []
+        enabled = ValidationPolicy({}, {}, {}, preset="default", enable=frozenset({"SK010"}))
+        assert [issue.code for issue in validator.validate(ref, enabled).warnings] == ["SK010"]
+
+    def test_rules_and_rule_commands_surface_opt_in_status(self) -> None:
+        rules_res = CliRunner().invoke(app, ["rules", "--category", "skill"])
+        assert rules_res.exit_code == 0
+        assert "SK010" in rules_res.stdout
+        assert "opt-in: recommended" in rules_res.stdout
+
+        rule_res = CliRunner().invoke(app, ["rule", "SK010"])
+        assert rule_res.exit_code == 0
+        assert "opt-in (--preset recommended)" in rule_res.stdout

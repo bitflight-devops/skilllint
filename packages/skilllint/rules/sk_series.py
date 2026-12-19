@@ -1,4 +1,4 @@
-"""SK-series skill quality rules (SK004-SK008).
+"""SK-series skill quality rules (SK004-SK008, SK010).
 
 Functions receive the parsed frontmatter dict, the file path, and
 additional keyword arguments as needed.
@@ -12,6 +12,7 @@ Rule IDs and default severities:
     | SK006 | Skill body exceeds token warning threshold                | warning   |
     | SK007 | Skill body exceeds token error threshold (must split)     | error     |
     | SK008 | Skill directory name violates naming convention           | error     |
+    | SK010 | Prose is hard-wrapped mid-sentence (opt-in: recommended)  | warning   |
     +-------+-----------------------------------------------------------+-----------+
 """
 
@@ -20,8 +21,13 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+import marko
+from marko.block import Paragraph
+
+from skilllint.frontmatter_delimiters import frontmatter_boundary
 from skilllint.models import ValidationIssue
 from skilllint.rule_registry import rule_reference, skilllint_rule
+from skilllint.source_location import SourceLocation, source_digest
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -340,4 +346,145 @@ def check_sk008(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     return []
 
 
-__all__ = ["check_sk004", "check_sk005", "check_sk006", "check_sk007", "check_sk008"]
+# ---------------------------------------------------------------------------
+# SK010 — Prose is hard-wrapped mid-sentence (opt-in; preset: recommended)
+# ---------------------------------------------------------------------------
+
+# Empirical minimum line length for SK010 prose wrapping checks: lines shorter
+# than 45 characters across 2,599 real-world plugin markdown files were mostly
+# emoji checklists, admonition fences, and arrow transition labels rather than
+# hard-wrapped paragraphs.
+_SK010_MIN_LINE_LENGTH: int = 45
+# Structural line prefixes that mark non-prose Markdown constructs.
+_PROSE_BLOCK_PREFIX_PATTERN: str = r"^(?:[#>|]|<!--|::|```|~~~)"
+# Wrapped prose lines end in ASCII alphanumeric characters (excluding sentence
+# punctuation and list/code punctuation) and continue with prose/code/paren text.
+_SK010_LINE_END_PATTERN: str = r"[A-Za-z0-9]$"
+_SK010_FOLLOWING_START_PATTERN: str = r"^[A-Za-z0-9`(]"
+
+_PROSE_BLOCK_PREFIX_RE = re.compile(_PROSE_BLOCK_PREFIX_PATTERN)
+_SK010_LINE_END_RE = re.compile(_SK010_LINE_END_PATTERN)
+_SK010_FOLLOWING_START_RE = re.compile(_SK010_FOLLOWING_START_PATTERN)
+_SK010_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
+_SK010_NUMBERED_CODE_RE = re.compile(r"^\s*\d+\s+")
+_SK010_TRAILING_URL_RE = re.compile(r"https?://\S+$")
+_MARKO_GFM = marko.Markdown(extensions=["gfm"])
+
+
+def _is_sk010_wrapped_pair(curr: str, nxt: str) -> bool:
+    """Return True when consecutive lines inside a Paragraph form a mid-sentence wrap."""
+    if curr.endswith(("  ", "\\")) or len(curr.rstrip()) < _SK010_MIN_LINE_LENGTH:
+        return False
+    stripped_curr = curr.strip()
+    nxt_stripped = nxt.lstrip()
+    if (
+        _SK010_TRAILING_URL_RE.search(stripped_curr)
+        or not _SK010_LINE_END_RE.search(stripped_curr)
+        or not _SK010_FOLLOWING_START_RE.search(nxt_stripped)
+    ):
+        return False
+    if (
+        curr.startswith(("    ", "\t"))
+        or nxt.startswith(("    ", "\t"))
+        or _PROSE_BLOCK_PREFIX_RE.match(stripped_curr)
+        or _PROSE_BLOCK_PREFIX_RE.match(nxt_stripped)
+    ):
+        return False
+    return not (_SK010_LIST_ITEM_RE.match(nxt) or _SK010_NUMBERED_CODE_RE.match(nxt))
+
+
+def _sk010_paragraph_issues(
+    child: Paragraph, normalized: str, path: Path, issue_field: str, digest: str
+) -> list[ValidationIssue]:
+    span = getattr(child, "source_span", None)
+    if span is None:
+        return []
+    para_start, para_end = span
+    raw_lines = normalized[para_start:para_end].split("\n")
+    if raw_lines and not raw_lines[-1]:
+        raw_lines.pop()
+    if len(raw_lines) <= 1:
+        return []
+
+    issues: list[ValidationIssue] = []
+    line_offset = para_start
+    for idx in range(len(raw_lines) - 1):
+        curr = raw_lines[idx]
+        nxt = raw_lines[idx + 1]
+        if _is_sk010_wrapped_pair(curr, nxt):
+            issues.append(
+                ValidationIssue(
+                    field=issue_field,
+                    severity="warning",
+                    message="Prose is hard-wrapped mid-sentence; use a natural Markdown line",
+                    code="SK010",
+                    docs_url=rule_reference("SK010"),
+                    suggestion="Join mid-sentence line wraps onto one Markdown line",
+                    source_location=SourceLocation.from_offsets(
+                        path, normalized, line_offset, line_offset + len(curr.rstrip()), digest=digest
+                    ),
+                )
+            )
+        line_offset += len(curr) + 1
+    return issues
+
+
+@skilllint_rule(
+    "SK010",
+    severity="warning",
+    category="skill",
+    platforms=["agentskills"],
+    fixable=False,
+    default_enabled=False,
+    # No authority: opinion-catalog.json records this constraint as a lint
+    # opinion with no upstream source, so violations must not carry a vendor origin.
+)
+def check_sk010(content: str, path: Path, *, field: str | None = None) -> list[ValidationIssue]:
+    """## SK010 — Prose is hard-wrapped mid-sentence
+
+    Top-level Markdown prose paragraphs should flow naturally on one line
+    instead of breaking mid-sentence at a fixed column width. Hard-wrapped
+    prose splits sentences across lines, producing noisy diffs and uneven
+    rendering across skill viewers.
+
+    **Default:** Off (`default_enabled=False`). Enable with `--preset recommended`
+    or set `"preset": "recommended"` / `"enable": ["SK010"]` in `.skilllint.json`.
+
+    **Source:** Lint opinion (no upstream spec).
+
+    **Fix:** Join mid-sentence wrapped lines onto a single natural Markdown line.
+    Explicit two-space hard breaks (`  `), trailing URLs, fenced/indented code,
+    GFM tables, headings, blockquotes, lists, and HTML blocks are preserved.
+
+    Returns:
+        List of warning issues with ``SourceLocation`` coordinates for each
+        mid-sentence wrapped line in top-level prose paragraphs.
+
+    <!-- examples: SK010 -->
+    """
+    # Normalize only CRLF/CR -> LF to match Path.read_text(encoding="utf-8") and
+    # reporting_full._verified_lines (which splits strictly on "\n" and verifies
+    # source_digest). Preserve "\f" as a single character so marko's internal
+    # "\f" -> "\n" substitution keeps character offsets 1:1 with normalized text.
+    normalized = content.replace("\r\n", "\n").replace("\r", "\n")
+    digest = source_digest(normalized)
+
+    boundary = frontmatter_boundary(normalized)
+    if normalized.startswith("---") and boundary is None:
+        return []
+    masked = (
+        re.sub(r"[^\n]", " ", normalized[: boundary.body_start]) + normalized[boundary.body_start :]
+        if boundary is not None
+        else normalized
+    )
+
+    doc = _MARKO_GFM.parse(masked)
+    issue_field = field if field is not None else path.name
+    issues: list[ValidationIssue] = []
+    for child in doc.children:
+        if isinstance(child, Paragraph):
+            issues.extend(_sk010_paragraph_issues(child, normalized, path, issue_field, digest))
+    return issues
+
+
+__all__ = ["check_sk004", "check_sk005", "check_sk006", "check_sk007", "check_sk008", "check_sk010"]

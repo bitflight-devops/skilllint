@@ -12,7 +12,7 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeAlias
+from typing import Literal, TypeAlias
 
 import msgspec.json
 
@@ -22,6 +22,11 @@ from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHO
 
 # Type alias: maps relative path prefix → set of suppressed error codes.
 IgnoreConfig: TypeAlias = dict[str, list[str]]
+PresetName: TypeAlias = Literal["default", "recommended"]
+_VALID_PRESETS: frozenset[str] = frozenset({"default", "recommended"})
+# Opinionated rules that remain off under preset="default" and activate under
+# preset="recommended" or explicit "enable": [...] opt-in.
+_OPT_IN_POLICY_RULES: frozenset[str] = frozenset({"SK010"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,15 +36,18 @@ class ValidationPolicy:
     thresholds: dict[str, int]
     severity: dict[str, str]
     ignore: IgnoreConfig
+    preset: PresetName = "default"
+    enable: frozenset[str] = frozenset()
 
 
 DEFAULT_THRESHOLDS: dict[str, int] = {"SK006": TOKEN_WARNING_THRESHOLD, "SK007": TOKEN_ERROR_THRESHOLD}
 # Threshold keys must map to an implemented warning/error band.
 _THRESHOLD_POLICY_RULES = frozenset({"SK006", "SK007"})
-# Severity may be reconfigured for the token-band rules (SK006/SK007) and for
-# PL006's marketplace.json root-key check (see issue #145). AS005 shared this
-# band and was listed here until it was retired into SK006/SK007.
-_SEVERITY_POLICY_RULES = frozenset({"PL006", "SK006", "SK007"})
+# Severity may be reconfigured for the token-band rules (SK006/SK007), for
+# PL006's marketplace.json root-key check (see issue #145), and for opt-in
+# style rules such as SK010. AS005 shared this band and was listed here until
+# it was retired into SK006/SK007.
+_SEVERITY_POLICY_RULES = frozenset({"PL006", "SK006", "SK007", "SK010"})
 _VALID_SEVERITIES = frozenset({"warning", "info"})
 
 _SKILLLINT_CONFIG_FILENAME = ".skilllint.json"
@@ -136,8 +144,63 @@ def _parse_severity(raw: object, config_path: Path, diagnostics: list[str]) -> d
     return severity
 
 
+def _parse_preset(raw: object, config_path: Path, diagnostics: list[str]) -> PresetName:
+    """Parse optional ``preset`` ('default' or 'recommended') from config."""
+    if raw == "default":
+        return "default"
+    if raw == "recommended":
+        return "recommended"
+    diagnostics.append(f"{config_path}: preset={raw!r} must be one of {sorted(_VALID_PRESETS)}; using 'default'")
+    return "default"
+
+
+def _parse_enable(raw: object, config_path: Path, diagnostics: list[str]) -> frozenset[str]:
+    """Parse optional ``enable`` list of opt-in rule codes from config."""
+    if not isinstance(raw, list):
+        diagnostics.append(f"{config_path}: enable is not a list; ignored")
+        return frozenset()
+    enabled: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            diagnostics.append(f"{config_path}: enable entry {item!r} is not a rule code string; ignored")
+            continue
+        code = item.strip().upper()
+        if code not in _OPT_IN_POLICY_RULES:
+            diagnostics.append(f"{config_path}: enable.{code} is not an opt-in rule; ignored")
+            continue
+        enabled.add(code)
+    return frozenset(enabled)
+
+
+def merge_cli_preset(policy: ValidationPolicy, cli_preset: PresetName | None) -> ValidationPolicy:
+    """Return *policy* with an explicit CLI ``--preset`` overriding config preset."""
+    if cli_preset is None or cli_preset == policy.preset:
+        return policy
+    return ValidationPolicy(
+        thresholds=policy.thresholds,
+        severity=policy.severity,
+        ignore=policy.ignore,
+        preset=cli_preset,
+        enable=policy.enable,
+    )
+
+
+def is_rule_enabled(code: str, policy: ValidationPolicy | None) -> bool:
+    """Return whether rule *code* is active under *policy*."""
+    from skilllint.rule_registry import get_rule  # noqa: PLC0415
+
+    normalized = code.upper()
+    entry = get_rule(normalized)
+    is_opt_in = normalized in _OPT_IN_POLICY_RULES or (entry is not None and not entry.default_enabled)
+    if not is_opt_in:
+        return True
+    if policy is None:
+        return False
+    return policy.preset == "recommended" or normalized in policy.enable
+
+
 def _load_policy(config_path: Path) -> tuple[ValidationPolicy, list[str]]:
-    """Load thresholds and severity from the existing JSON config.
+    """Load thresholds, severity, preset, and enable from the existing JSON config.
 
     Invalid entries fall back to defaults but are reported: a linter config is
     producer input, and silently swallowing a typo hides a real error
@@ -161,7 +224,11 @@ def _load_policy(config_path: Path) -> tuple[ValidationPolicy, list[str]]:
     diagnostics: list[str] = []
     thresholds = _parse_thresholds(raw.get("thresholds", {}), config_path, diagnostics)
     severity = _parse_severity(raw.get("severity", {}), config_path, diagnostics)
-    return ValidationPolicy(thresholds, severity, _load_ignore_dict(config_path)), diagnostics
+    preset = _parse_preset(raw.get("preset", "default"), config_path, diagnostics)
+    enable = _parse_enable(raw.get("enable", []), config_path, diagnostics)
+    return ValidationPolicy(
+        thresholds, severity, _load_ignore_dict(config_path), preset=preset, enable=enable
+    ), diagnostics
 
 
 def _load_ignore_config(plugin_root: Path) -> IgnoreConfig:

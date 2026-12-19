@@ -15,6 +15,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from skilllint import plugin_validator
 from skilllint.policy import DEFAULT_THRESHOLDS, ValidationPolicy, _load_policy, _resolve_policy
 
@@ -315,3 +317,50 @@ def test_filter_result_by_ignore_resolves_source_location_path(tmp_path: Path) -
     filtered = _filter_result_by_ignore(result, entry_skill, None, {})
 
     assert [issue.source_location.path for issue in filtered.info if issue.source_location] == [kept_ref]
+
+
+def test_policy_preset_and_enable_opt_in_parsing_and_merge(tmp_path: Path) -> None:
+    from skilllint.policy import is_rule_enabled, merge_cli_preset
+
+    cfg = tmp_path / ".skilllint.json"
+    cfg.write_text(json.dumps({"preset": "recommended", "enable": ["sk010"], "severity": {"SK010": "info"}}))
+    policy, diagnostics = _load_policy(cfg)
+
+    assert diagnostics == []
+    assert policy.preset == "recommended"
+    assert policy.enable == frozenset({"SK010"})
+    assert policy.severity == {"SK010": "info"}
+    assert is_rule_enabled("SK010", policy) is True
+    assert is_rule_enabled("SK010", merge_cli_preset(policy, "default")) is True  # explicit enable stays active
+
+    default_only = ValidationPolicy(DEFAULT_THRESHOLDS, {}, {}, preset="default")
+    assert is_rule_enabled("SK010", default_only) is False
+    assert is_rule_enabled("SK010", merge_cli_preset(default_only, "recommended")) is True
+
+
+def test_policy_invalid_preset_and_enable_emit_diagnostics(tmp_path: Path) -> None:
+    cfg = tmp_path / ".skilllint.json"
+    cfg.write_text(json.dumps({"preset": "strict", "enable": ["SK999", 42]}))
+    policy, diagnostics = _load_policy(cfg)
+
+    assert policy.preset == "default"
+    assert policy.enable == frozenset()
+    assert len(diagnostics) == 3
+
+    null_cfg = tmp_path / ".null.skilllint.json"
+    null_cfg.write_text(json.dumps({"preset": None, "enable": None}))
+    null_policy, null_diagnostics = _load_policy(null_cfg)
+
+    assert null_policy.preset == "default"
+    assert null_policy.enable == frozenset()
+    assert len(null_diagnostics) == 2
+
+
+def test_is_rule_enabled_fails_closed_without_registry_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from skilllint import rule_registry
+    from skilllint.policy import is_rule_enabled
+
+    monkeypatch.setattr(rule_registry, "get_rule", lambda _code: None)
+    assert is_rule_enabled("SK010", None) is False
+    assert is_rule_enabled("SK010", ValidationPolicy(DEFAULT_THRESHOLDS, {}, {}, preset="default")) is False
+    assert is_rule_enabled("SK010", ValidationPolicy(DEFAULT_THRESHOLDS, {}, {}, preset="recommended")) is True
