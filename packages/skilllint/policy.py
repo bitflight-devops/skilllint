@@ -27,7 +27,7 @@ PresetName: TypeAlias = Literal["default", "recommended"]
 _VALID_PRESETS: frozenset[str] = frozenset({"default", "recommended"})
 # Opinionated rules that remain off under preset="default" and activate under
 # preset="recommended" or explicit "enable": [...] opt-in.
-_OPT_IN_POLICY_RULES: frozenset[str] = frozenset({"PL008", "SK010"})
+_OPT_IN_POLICY_RULES: frozenset[str] = frozenset({"PL008", "SK010", "SK011", "SK012"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,7 +54,7 @@ _THRESHOLD_POLICY_RULES = frozenset({"PL008", "SK006", "SK007"})
 # PL006's marketplace.json root-key check (see issue #145), and for opt-in
 # style rules such as SK010/PL008. AS005 shared this band and was listed here
 # until it was retired into SK006/SK007.
-_SEVERITY_POLICY_RULES = frozenset({"PL006", "PL008", "SK006", "SK007", "SK010"})
+_SEVERITY_POLICY_RULES = frozenset({"PL006", "PL008", "SK006", "SK007", "SK010", "SK011", "SK012"})
 _VALID_SEVERITIES = frozenset({"warning", "info"})
 # Opt-in budget rules may be promoted to "error" by strict CI policies.
 _PROMOTABLE_TO_ERROR_RULES = frozenset({"PL008"})

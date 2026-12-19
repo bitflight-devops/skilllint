@@ -49,6 +49,8 @@ _KNOWN_REGISTRY_ONLY = frozenset({
     "PD006",
     "PL008",
     "SK010",
+    "SK011",
+    "SK012",
 })
 _KNOWN_ENUM_ONLY = frozenset({"CM001"})
 
