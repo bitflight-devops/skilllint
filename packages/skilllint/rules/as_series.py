@@ -186,7 +186,7 @@ def _extract_tools_list(path: pathlib.Path, field: str = "allowed-tools") -> lis
 
     try:
         content = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return []
 
     fm_text, _start, _end = extract_frontmatter(content)

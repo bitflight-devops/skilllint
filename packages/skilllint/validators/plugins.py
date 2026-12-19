@@ -18,8 +18,9 @@ from pathlib import Path
 
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
 from skilllint.command_identity import command_map_name_identity
+from skilllint.limits import MAX_SOURCE_FILE_BYTES
 from skilllint.models import ValidationIssue, ValidationResult
-from skilllint.policy import IgnoreConfig, _is_suppressed, _resolve_ignore_config
+from skilllint.policy import IgnoreConfig, ValidationPolicy, _is_suppressed, _resolve_ignore_config, is_rule_enabled
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.claude_manifest_commands import check_claude_manifest_commands
 from skilllint.rules.lk_series import check_lk004
@@ -33,7 +34,10 @@ from skilllint.rules.pl_series import (
     check_pl004,
     check_pl005,
     check_pl006,
+    check_pl008,
+    check_plugin_markdown_utf8,
     claude_validation_failure_issue,
+    enumerate_plugin_source_files,
 )
 from skilllint.rules.pr_series import check_pr001, check_pr002, check_pr005
 from skilllint.scan_runtime import (
@@ -44,6 +48,9 @@ from skilllint.scan_runtime import (
     find_link_scope_plugin_dir as _scan_find_link_scope_plugin_dir,
     find_marketplace_dir,
     find_plugin_dir,
+    has_plugin_manifest,
+    is_canonical_plugin_target,
+    resolve_plugin_root,
 )
 from skilllint.source_location import SourceLocation
 
@@ -670,12 +677,48 @@ def validate_with_claude(plugin_dir: Path) -> tuple[bool, str]:
         return success, output
 
 
+class PluginSourceBudgetValidator:
+    """Validate plugin-tree Markdown UTF-8 readability (FM002) and source byte budgets (PL008)."""
+
+    def __init__(self, platform: str | None = None) -> None:
+        """Initialize plugin source budget validator with optional platform context."""
+        self.platform = platform.replace("_", "-") if platform is not None else None
+
+    def validate(self, path: Path, policy: ValidationPolicy | None = None) -> ValidationResult:
+        """Check plugin Markdown UTF-8 encoding and, when enabled, PL008 file size budgets."""
+        plugin_root = resolve_plugin_root(path)
+        if not has_plugin_manifest(plugin_root) or not is_canonical_plugin_target(
+            path, plugin_root, platform=self.platform
+        ):
+            return ValidationResult(passed=True, errors=[], warnings=[], info=[])
+
+        entries = enumerate_plugin_source_files(plugin_root)
+        errors = check_plugin_markdown_utf8(entries)
+        info: list[ValidationIssue] = []
+        if is_rule_enabled("PL008", policy):
+            max_bytes = (
+                policy.thresholds.get("PL008", MAX_SOURCE_FILE_BYTES) if policy is not None else MAX_SOURCE_FILE_BYTES
+            )
+            info = check_pl008(entries, max_source_bytes=max_bytes)
+
+        return ValidationResult(passed=not errors, errors=errors, warnings=[], info=info)
+
+    def can_fix(self) -> bool:
+        """Return False; encoding and oversized-file remediation require author judgement."""
+        return False
+
+    def fix(self, path: Path) -> list[str]:
+        """Reject automatic repair."""
+        raise NotImplementedError("Plugin source UTF-8 and byte budget issues require manual edits.")
+
+
 __all__ = [
     "CLAUDE_PLUGIN_MANIFEST",
     "CODEX_PLUGIN_MANIFEST",
     "LK004_SCOPE_DIRS",
     "PluginLinkEscapeValidator",
     "PluginRegistrationValidator",
+    "PluginSourceBudgetValidator",
     "PluginStructureValidator",
     "_git_bash_path",
     "_run_claude_plugin_validate",

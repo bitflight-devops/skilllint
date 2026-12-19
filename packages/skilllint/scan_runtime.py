@@ -191,6 +191,43 @@ def find_marketplace_dir(path: Path) -> Path | None:
     return _find_anchor_dir(path, ".claude-plugin/marketplace.json")
 
 
+def resolve_plugin_root(path: Path) -> Path:
+    """Return the plugin root directory for a plugin directory or manifest path."""
+    if path.is_dir():
+        return path
+    if is_plugin_layout_root(path.parent):
+        return path.parent
+    if is_plugin_layout_root(path.parent.parent):
+        return path.parent.parent
+    return path.parent
+
+
+def has_plugin_manifest(directory: Path) -> bool:
+    """Return whether *directory* itself holds a declared plugin manifest (not marketplace-only)."""
+    if not directory.is_dir():
+        return False
+    dir_name = Path(os.path.normpath(directory.absolute())).name
+    is_overlay_metadata_dir = dir_name.startswith(".") and dir_name.endswith("-plugin")
+    for manifest_path in _layout_manifest_paths():
+        if PurePath(manifest_path).parts == ("plugin.json",) and is_overlay_metadata_dir:
+            continue
+        if (directory / manifest_path).is_file():
+            return True
+    return False
+
+
+def is_canonical_plugin_target(path: Path, plugin_root: Path, *, platform: str | None = None) -> bool:
+    """Return whether *path* is the canonical manifest/root target for *plugin_root*."""
+    if not path.is_file():
+        return True
+    platforms = frozenset({"claude-code", "codex"}) if platform is None else frozenset({platform})
+    for manifest_rel in _layout_manifest_paths(platforms=platforms, overlay_only=True):
+        candidate = plugin_root / manifest_rel
+        if candidate.is_file():
+            return path == candidate
+    return True
+
+
 # ---------------------------------------------------------------------------
 # Plugin manifest
 # ---------------------------------------------------------------------------
@@ -1329,6 +1366,7 @@ def collect_validation_results(
 
     _coalesce_command_map_names(all_results)
     _coalesce_sk010_issues(all_results)
+    _coalesce_file_read_errors(all_results)
     return CheckRun(results=all_results, fixes=all_fixes)
 
 
@@ -1407,6 +1445,46 @@ def _coalesce_sk010_issues(results: FileResults) -> None:
                         update={"passed": not errors, "errors": errors, "warnings": warnings, "info": info}
                     ),
                 )
+
+
+def _direct_fm002_claims(results: FileResults) -> set[str]:
+    direct_claimed: set[str] = set()
+    for file_path, groups in results.items():
+        file_key = os.path.normpath(_ignore_path(file_path).absolute())
+        for _name, result in groups:
+            for issue in result.errors:
+                if str(issue.code) == "FM002" and issue.source_location is not None:
+                    src_key = os.path.normpath(issue.source_location.path.absolute())
+                    if src_key == file_key:
+                        direct_claimed.add(src_key)
+    return direct_claimed
+
+
+def _keep_fm002_issue(issue: ValidationIssue, file_key: str, direct_claimed: set[str], seen_paths: set[str]) -> bool:
+    if str(issue.code) != "FM002" or issue.source_location is None:
+        return True
+    src_key = os.path.normpath(issue.source_location.path.absolute())
+    if src_key in direct_claimed and src_key != file_key:
+        return False
+    if src_key in seen_paths:
+        return False
+    seen_paths.add(src_key)
+    return True
+
+
+def _coalesce_file_read_errors(results: FileResults) -> None:
+    """Keep a single FM002 read/decode error per broken file, preferring direct file targets."""
+    direct_claimed = _direct_fm002_claims(results)
+    seen_paths: set[str] = set()
+    for file_path, groups in results.items():
+        file_key = os.path.normpath(_ignore_path(file_path).absolute())
+        for index, (name, result) in enumerate(groups):
+            errors = [
+                issue for issue in result.errors if _keep_fm002_issue(issue, file_key, direct_claimed, seen_paths)
+            ]
+            if len(errors) == len(result.errors):
+                continue
+            groups[index] = (name, result.model_copy(update={"passed": not errors, "errors": errors}))
 
 
 def _coalesce_command_map_names(results: FileResults) -> None:

@@ -17,6 +17,7 @@ from typing import Literal, TypeAlias
 import msgspec.json
 
 from skilllint.command_identity import command_map_name_identity
+from skilllint.limits import MAX_SOURCE_FILE_BYTES
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD
 
@@ -26,7 +27,7 @@ PresetName: TypeAlias = Literal["default", "recommended"]
 _VALID_PRESETS: frozenset[str] = frozenset({"default", "recommended"})
 # Opinionated rules that remain off under preset="default" and activate under
 # preset="recommended" or explicit "enable": [...] opt-in.
-_OPT_IN_POLICY_RULES: frozenset[str] = frozenset({"SK010"})
+_OPT_IN_POLICY_RULES: frozenset[str] = frozenset({"PL008", "SK010"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,15 +43,21 @@ class ValidationPolicy:
     explicit_preset: PresetName | None = None
 
 
-DEFAULT_THRESHOLDS: dict[str, int] = {"SK006": TOKEN_WARNING_THRESHOLD, "SK007": TOKEN_ERROR_THRESHOLD}
-# Threshold keys must map to an implemented warning/error band.
-_THRESHOLD_POLICY_RULES = frozenset({"SK006", "SK007"})
+DEFAULT_THRESHOLDS: dict[str, int] = {
+    "PL008": MAX_SOURCE_FILE_BYTES,
+    "SK006": TOKEN_WARNING_THRESHOLD,
+    "SK007": TOKEN_ERROR_THRESHOLD,
+}
+# Threshold keys must map to an implemented budget or warning/error band.
+_THRESHOLD_POLICY_RULES = frozenset({"PL008", "SK006", "SK007"})
 # Severity may be reconfigured for the token-band rules (SK006/SK007), for
 # PL006's marketplace.json root-key check (see issue #145), and for opt-in
-# style rules such as SK010. AS005 shared this band and was listed here until
-# it was retired into SK006/SK007.
-_SEVERITY_POLICY_RULES = frozenset({"PL006", "SK006", "SK007", "SK010"})
+# style rules such as SK010/PL008. AS005 shared this band and was listed here
+# until it was retired into SK006/SK007.
+_SEVERITY_POLICY_RULES = frozenset({"PL006", "PL008", "SK006", "SK007", "SK010"})
 _VALID_SEVERITIES = frozenset({"warning", "info"})
+# Opt-in budget rules may be promoted to "error" by strict CI policies.
+_PROMOTABLE_TO_ERROR_RULES = frozenset({"PL008"})
 
 _SKILLLINT_CONFIG_FILENAME = ".skilllint.json"
 
@@ -113,7 +120,8 @@ def _parse_thresholds(raw: object, config_path: Path, diagnostics: list[str]) ->
             f"{config_path}: thresholds SK006 ({thresholds['SK006']}) must be below SK007 "
             f"({thresholds['SK007']}); resetting both to defaults"
         )
-        thresholds = dict(DEFAULT_THRESHOLDS)
+        thresholds["SK006"] = DEFAULT_THRESHOLDS["SK006"]
+        thresholds["SK007"] = DEFAULT_THRESHOLDS["SK007"]
     return thresholds
 
 
@@ -133,11 +141,14 @@ def _parse_severity(raw: object, config_path: Path, diagnostics: list[str]) -> d
     if isinstance(raw, dict):
         for raw_code, value in raw.items():
             code = str(raw_code)
+            allowed_severities = (
+                _VALID_SEVERITIES | {"error"} if code in _PROMOTABLE_TO_ERROR_RULES else _VALID_SEVERITIES
+            )
             if code not in _SEVERITY_POLICY_RULES:
                 diagnostics.append(f"{config_path}: severity.{code} is not a configurable rule; ignored")
-            elif not (isinstance(value, str) and value in _VALID_SEVERITIES):
+            elif not (isinstance(value, str) and value in allowed_severities):
                 diagnostics.append(
-                    f"{config_path}: severity.{code}={value!r} must be one of {sorted(_VALID_SEVERITIES)}; ignored"
+                    f"{config_path}: severity.{code}={value!r} must be one of {sorted(allowed_severities)}; ignored"
                 )
             else:
                 severity[code] = value

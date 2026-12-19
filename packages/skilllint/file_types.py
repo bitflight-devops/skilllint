@@ -206,7 +206,7 @@ def file_has_frontmatter(path: Path) -> bool:
     """Return whether a file begins with a YAML frontmatter delimiter."""
     try:
         content = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return False
     return content.startswith("---")
 

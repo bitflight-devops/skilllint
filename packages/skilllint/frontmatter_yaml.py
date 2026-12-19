@@ -363,7 +363,10 @@ def parse_skill_md(path: Path) -> tuple[dict, list[str], str | None, list[str]]:
         frontmatter delimiter. An unterminated opening delimiter has no
         recoverable body and returns an empty body.
     """
-    content = path.read_text(encoding="utf-8")
+    try:
+        content = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}, [], None, []
     fm_text, _start, end_line = extract_frontmatter(content)
     if fm_text is None:
         if content.startswith("---"):

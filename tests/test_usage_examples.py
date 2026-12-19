@@ -66,7 +66,7 @@ def test_documented_policy_example_uses_supported_overrides(tmp_path: Path) -> N
     policy, diagnostics = _load_policy(config)
 
     assert diagnostics == []
-    assert policy.thresholds == {"SK006": 4400, "SK007": 8800}
+    assert policy.thresholds == {"PL008": 150_000, "SK006": 4400, "SK007": 8800}
     assert policy.severity == {"SK006": "warning"}
     assert policy.ignore == {"": ["AS008"], "skills/legacy": ["FM007"]}
 

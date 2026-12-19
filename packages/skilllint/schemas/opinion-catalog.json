@@ -182,6 +182,64 @@
         "source_type": "python_constant"
       },
       "expected_value": "^[A-Za-z0-9`(]"
+    },
+    "PL008.max_source_file_bytes": {
+      "rule_code": "PL008",
+      "description": "Default byte budget for plugin source and documentation files (150,000 bytes)",
+      "rationale": "Oversized source or documentation files bloat installed plugin bundles and context loading without vendor schema justification; configurable via thresholds.PL008.",
+      "constraint": "MAX_SOURCE_FILE_BYTES = 150000",
+      "references": [
+        "packages/skilllint/limits.py: MAX_SOURCE_FILE_BYTES"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/limits.py",
+        "symbol": "MAX_SOURCE_FILE_BYTES",
+        "source_type": "python_constant"
+      },
+      "expected_value": 150000
+    },
+    "PL008.max_dependency_lock_bytes": {
+      "rule_code": "PL008",
+      "description": "Byte budget cap for recognized dependency lockfiles (2,000,000 bytes)",
+      "rationale": "Dependency lockfiles are naturally larger than hand-authored source files, so PL008 applies a higher 2 MB cap to catch vendored blobs without false positives on standard lockfiles.",
+      "constraint": "MAX_DEPENDENCY_LOCK_BYTES = 2000000",
+      "references": [
+        "packages/skilllint/limits.py: MAX_DEPENDENCY_LOCK_BYTES"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/limits.py",
+        "symbol": "MAX_DEPENDENCY_LOCK_BYTES",
+        "source_type": "python_constant"
+      },
+      "expected_value": 2000000
+    },
+    "PL008.dependency_lock_names": {
+      "rule_code": "PL008",
+      "description": "Lockfile basenames governed by the dependency lockfile byte cap",
+      "rationale": "Well-known package manager lockfile filenames receive the 2 MB lockfile cap instead of the 150 KB source budget.",
+      "constraint": "DEPENDENCY_LOCK_NAMES",
+      "references": [
+        "packages/skilllint/limits.py: DEPENDENCY_LOCK_NAMES"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/limits.py",
+        "symbol": "DEPENDENCY_LOCK_NAMES",
+        "source_type": "python_constant"
+      },
+      "expected_value": [
+        "Cargo.lock",
+        "Gemfile.lock",
+        "Pipfile.lock",
+        "bun.lock",
+        "bun.lockb",
+        "composer.lock",
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "poetry.lock",
+        "shrinkwrap.yaml",
+        "uv.lock",
+        "yarn.lock"
+      ]
     }
   }
 }

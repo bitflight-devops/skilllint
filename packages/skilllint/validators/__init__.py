@@ -13,6 +13,7 @@ from skilllint.validators.hooks import HookValidator
 from skilllint.validators.plugins import (
     PluginLinkEscapeValidator,
     PluginRegistrationValidator,
+    PluginSourceBudgetValidator,
     PluginStructureValidator,
 )
 from skilllint.validators.rule_series import (
@@ -36,6 +37,7 @@ __all__ = [
     "NamespaceReferenceValidator",
     "PluginLinkEscapeValidator",
     "PluginRegistrationValidator",
+    "PluginSourceBudgetValidator",
     "PluginStructureValidator",
     "ProgressiveDisclosureValidator",
     "SymlinkTargetValidator",
