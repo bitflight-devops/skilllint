@@ -38,6 +38,8 @@ class ValidationPolicy:
     ignore: IgnoreConfig
     preset: PresetName = "default"
     enable: frozenset[str] = frozenset()
+    cli_preset: PresetName | None = None
+    explicit_preset: PresetName | None = None
 
 
 DEFAULT_THRESHOLDS: dict[str, int] = {"SK006": TOKEN_WARNING_THRESHOLD, "SK007": TOKEN_ERROR_THRESHOLD}
@@ -174,7 +176,7 @@ def _parse_enable(raw: object, config_path: Path, diagnostics: list[str]) -> fro
 
 def merge_cli_preset(policy: ValidationPolicy, cli_preset: PresetName | None) -> ValidationPolicy:
     """Return *policy* with an explicit CLI ``--preset`` overriding config preset."""
-    if cli_preset is None or cli_preset == policy.preset:
+    if cli_preset is None:
         return policy
     return ValidationPolicy(
         thresholds=policy.thresholds,
@@ -182,6 +184,8 @@ def merge_cli_preset(policy: ValidationPolicy, cli_preset: PresetName | None) ->
         ignore=policy.ignore,
         preset=cli_preset,
         enable=policy.enable,
+        cli_preset=cli_preset,
+        explicit_preset=policy.explicit_preset,
     )
 
 
@@ -224,10 +228,16 @@ def _load_policy(config_path: Path) -> tuple[ValidationPolicy, list[str]]:
     diagnostics: list[str] = []
     thresholds = _parse_thresholds(raw.get("thresholds", {}), config_path, diagnostics)
     severity = _parse_severity(raw.get("severity", {}), config_path, diagnostics)
+    has_preset = "preset" in raw
     preset = _parse_preset(raw.get("preset", "default"), config_path, diagnostics)
     enable = _parse_enable(raw.get("enable", []), config_path, diagnostics)
     return ValidationPolicy(
-        thresholds, severity, _load_ignore_dict(config_path), preset=preset, enable=enable
+        thresholds,
+        severity,
+        _load_ignore_dict(config_path),
+        preset=preset,
+        enable=enable,
+        explicit_preset=preset if has_preset else None,
     ), diagnostics
 
 

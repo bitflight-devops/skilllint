@@ -339,3 +339,77 @@ class TestMarkdownProseValidatorAndPresetCli:
         rule_res = CliRunner().invoke(app, ["rule", "SK010"])
         assert rule_res.exit_code == 0
         assert "opt-in (--preset recommended)" in rule_res.stdout
+
+    def test_pluginvalidatorignore_excludes_reference_file_only(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        skill_dir = tmp_path / "skills" / "demo"
+        refs_dir = skill_dir / "references"
+        refs_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing ignore exclusion.\n---\n\n# Demo\n", encoding="utf-8"
+        )
+        (refs_dir / "ignored.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+        (refs_dir / "kept.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+        (tmp_path / ".pluginvalidatorignore").write_text("**/ignored.md\n", encoding="utf-8")
+        monkeypatch.chdir(tmp_path)
+
+        res = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(skill_dir / "SKILL.md")]
+        )
+        assert res.exit_code == 0, res.output
+        items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+        sk010_fields = [item["field"] for item in items if item.get("code") == "SK010"]
+        assert sk010_fields == ["references/kept.md"]
+
+    def test_per_reference_policy_preset_and_enable_with_cli_override(self, tmp_path: Path) -> None:
+        skill_dir = tmp_path / "skills" / "demo"
+        refs_dir = skill_dir / "references"
+        refs_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing per-reference policy.\n---\n\n" + _wrapped_paragraph(),
+            encoding="utf-8",
+        )
+        (refs_dir / "ref.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        # Parent default, child enables SK010 -> only reference fires.
+        (skill_dir / ".skilllint.json").write_text(json.dumps({"preset": "default"}))
+        (refs_dir / ".skilllint.json").write_text(json.dumps({"enable": ["SK010"]}))
+        res1 = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(skill_dir / "SKILL.md")])
+        items1 = [json.loads(line) for line in res1.stdout.splitlines() if line.startswith("{")]
+        assert [item["field"] for item in items1 if item.get("code") == "SK010"] == ["references/ref.md"]
+
+        # Parent recommended, child resets to default -> only SKILL.md fires unless CLI passes --preset recommended.
+        (skill_dir / ".skilllint.json").write_text(json.dumps({"preset": "recommended"}))
+        (refs_dir / ".skilllint.json").write_text(json.dumps({"preset": "default"}))
+        res2 = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(skill_dir / "SKILL.md")])
+        items2 = [json.loads(line) for line in res2.stdout.splitlines() if line.startswith("{")]
+        assert [item["field"] for item in items2 if item.get("code") == "SK010"] == ["SKILL.md"]
+
+        res3 = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(skill_dir / "SKILL.md")]
+        )
+        items3 = [json.loads(line) for line in res3.stdout.splitlines() if line.startswith("{")]
+        assert [item["field"] for item in items3 if item.get("code") == "SK010"] == ["SKILL.md", "references/ref.md"]
+
+    def test_explicit_single_file_manifests_still_check_plugin_references(self, tmp_path: Path) -> None:
+        plugin_dir = tmp_path / "demo"
+        (plugin_dir / ".claude-plugin").mkdir(parents=True)
+        claude_manifest = plugin_dir / ".claude-plugin" / "plugin.json"
+        claude_manifest.write_text('{"name": "demo"}')
+        (plugin_dir / ".codex-plugin").mkdir()
+        (plugin_dir / ".codex-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        portable_manifest = plugin_dir / "plugin.json"
+        portable_manifest.write_text('{"name": "demo"}')
+        (plugin_dir / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing explicit manifests.\n---\n\n# Demo\n", encoding="utf-8"
+        )
+        (plugin_dir / "references").mkdir()
+        (plugin_dir / "references" / "arch.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        for manifest in (claude_manifest, portable_manifest):
+            res = CliRunner().invoke(
+                app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(manifest)]
+            )
+            items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+            assert [item["field"] for item in items if item.get("code") == "SK010"] == ["references/arch.md"]

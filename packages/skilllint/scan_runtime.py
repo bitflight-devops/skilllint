@@ -1328,7 +1328,62 @@ def collect_validation_results(
                     all_results[file_path] = list(validator_results)
 
     _coalesce_command_map_names(all_results)
+    _coalesce_sk010_issues(all_results)
     return CheckRun(results=all_results, fixes=all_fixes)
+
+
+def _sk010_identity(issue: ValidationIssue) -> tuple[str, int | None, int | None] | None:
+    if str(issue.code) != "SK010" or issue.source_location is None:
+        return None
+    src_path = os.path.normpath(issue.source_location.path.absolute())
+    start = issue.source_location.start
+    return (src_path, start.line if start is not None else None, start.column if start is not None else None)
+
+
+def _claimed_sk010_identities(results: FileResults) -> set[tuple[str, int | None, int | None]]:
+    claimed: set[tuple[str, int | None, int | None]] = set()
+    for file_path, groups in results.items():
+        if _ignore_path(file_path).suffix.lower() != ".md":
+            continue
+        for _name, result in groups:
+            for issue in result.warnings:
+                if (ident := _sk010_identity(issue)) is not None:
+                    claimed.add(ident)
+    return claimed
+
+
+def _keep_sk010_issue(
+    issue: ValidationIssue,
+    *,
+    is_markdown_entry: bool,
+    claimed: set[tuple[str, int | None, int | None]],
+    seen: set[tuple[str, int | None, int | None]],
+) -> bool:
+    if (ident := _sk010_identity(issue)) is None:
+        return True
+    if ident in claimed and not is_markdown_entry:
+        return False
+    if ident in seen:
+        return False
+    seen.add(ident)
+    return True
+
+
+def _coalesce_sk010_issues(results: FileResults) -> None:
+    """Keep one SK010 finding per source span across overlapping skill/plugin targets."""
+    claimed = _claimed_sk010_identities(results)
+    seen: set[tuple[str, int | None, int | None]] = set()
+    for file_path, groups in results.items():
+        is_markdown_entry = _ignore_path(file_path).suffix.lower() == ".md"
+        for index, (name, result) in enumerate(groups):
+            warnings = [
+                issue
+                for issue in result.warnings
+                if _keep_sk010_issue(issue, is_markdown_entry=is_markdown_entry, claimed=claimed, seen=seen)
+            ]
+            if len(warnings) == len(result.warnings):
+                continue
+            groups[index] = (name, result.model_copy(update={"warnings": warnings}))
 
 
 def _coalesce_command_map_names(results: FileResults) -> None:

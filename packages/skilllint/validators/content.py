@@ -17,12 +17,17 @@ from skilllint.frontmatter_core import extract_frontmatter
 from skilllint.frontmatter_delimiters import markdown_body
 from skilllint.frontmatter_yaml import _safe_load_yaml
 from skilllint.models import ValidationIssue, ValidationResult, YamlValue
-from skilllint.plugin_manifest import load_plugin_json
-from skilllint.policy import DEFAULT_THRESHOLDS, ValidationPolicy, is_rule_enabled
+from skilllint.policy import DEFAULT_THRESHOLDS, ValidationPolicy, _resolve_policy, is_rule_enabled, merge_cli_preset
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.sk_series import check_sk004, check_sk005, check_sk010
 from skilllint.rules.tc_series import check_tc001
-from skilllint.scan_runtime import _glob_excluding, _layout_manifest_paths, is_plugin_layout_root
+from skilllint.scan_runtime import (
+    _build_gitignore_set,
+    _glob_excluding,
+    _is_ignored,
+    _load_ignore_patterns,
+    is_plugin_layout_root,
+)
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD, count_tokens
 
 
@@ -299,9 +304,18 @@ class MarkdownProseValidator:
         refs_dir = base_dir / "references"
         if not refs_dir.is_dir():
             return []
+        candidates = [
+            ref_path
+            for ref_path in _glob_excluding(refs_dir, "**/*.md")
+            if not ref_path.is_symlink() and ref_path.is_file()
+        ]
+        if not candidates:
+            return []
+        ignore_patterns = _load_ignore_patterns()
+        gitignored = _build_gitignore_set(candidates, base_dir)
         targets: list[tuple[Path, str]] = []
-        for ref_path in _glob_excluding(refs_dir, "**/*.md"):
-            if ref_path.is_symlink() or not ref_path.is_file():
+        for ref_path in candidates:
+            if str(ref_path.resolve()) in gitignored or (ignore_patterns and _is_ignored(ref_path, ignore_patterns)):
                 continue
             targets.append((ref_path, ref_path.relative_to(base_dir).as_posix()))
         return sorted(targets, key=operator.itemgetter(1))
@@ -317,46 +331,42 @@ class MarkdownProseValidator:
         if detected == FileType.REFERENCE or (path.is_file() and path.suffix.lower() == ".md"):
             return [(path, path.name)] if path.is_file() and not path.is_symlink() else []
         if detected == FileType.PLUGIN:
-            plugin_root = self._plugin_root_for(path)
-            if not self._is_canonical_plugin_target(path, plugin_root):
-                return []
-            # Skip plugin-root references when root SKILL.md is also validated as
-            # a skill target (which already checks plugin_root/references).
-            if self._root_skill_validated_separately(plugin_root):
-                return []
-            return self._reference_targets(plugin_root)
+            return self._reference_targets(self._plugin_root_for(path))
         return []
 
-    def _is_canonical_plugin_target(self, path: Path, plugin_root: Path) -> bool:
-        if not path.is_file():
-            return True
-        # Query adapter-declared overlay manifests instead of hardcoding provider folders.
-        platforms = frozenset({"claude-code", "codex"}) if self.platform is None else frozenset({self.platform})
-        for manifest_rel in _layout_manifest_paths(platforms=platforms, overlay_only=True):
-            candidate = plugin_root / manifest_rel
-            if candidate.is_file():
-                return path == candidate
-        return True
-
-    def _root_skill_validated_separately(self, plugin_root: Path) -> bool:
-        if not (plugin_root / "SKILL.md").is_file():
-            return False
-        if self.platform is not None and self.platform != "claude-code":
-            return False
-        if (plugin_root / ".claude-plugin" / "plugin.json").is_file():
-            if (plugin_root / "skills").is_dir():
-                return False
-            manifest = load_plugin_json(plugin_root)
-            return manifest is None or manifest.get("skills") is None
-        return self.platform is None
+    @staticmethod
+    def _policy_for_target(
+        target_path: Path,
+        primary_path: Path,
+        primary_policy: ValidationPolicy | None,
+        cache: dict[str, tuple[ValidationPolicy, Path | None]],
+    ) -> ValidationPolicy | None:
+        if target_path == primary_path:
+            return primary_policy
+        ref_policy, ref_root = _resolve_policy(target_path, cache)
+        if ref_root is None:
+            return primary_policy
+        if primary_policy is not None and ref_policy.explicit_preset is None and not ref_policy.enable:
+            return ValidationPolicy(
+                thresholds=ref_policy.thresholds,
+                severity=ref_policy.severity,
+                ignore=ref_policy.ignore,
+                preset=primary_policy.preset,
+                enable=primary_policy.enable,
+                cli_preset=primary_policy.cli_preset,
+                explicit_preset=primary_policy.explicit_preset,
+            )
+        cli_preset = primary_policy.cli_preset if primary_policy is not None else None
+        return merge_cli_preset(ref_policy, cli_preset)
 
     def validate(self, path: Path, policy: ValidationPolicy | None = None) -> ValidationResult:
         """Validate SKILL.md, references/*.md, or plugin-root references/*.md for SK010."""
-        if not is_rule_enabled("SK010", policy):
-            return ValidationResult(passed=True, errors=[], warnings=[], info=[])
-
         warnings: list[ValidationIssue] = []
+        policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = {}
         for target_path, field_name in self._collect_targets(path):
+            target_policy = self._policy_for_target(target_path, path, policy, policy_cache)
+            if not is_rule_enabled("SK010", target_policy):
+                continue
             try:
                 content = target_path.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
