@@ -40,6 +40,7 @@ from skilllint.boundary.plugin_level_config_ingest import (
 from skilllint.frontmatter_core import FRONTMATTER_EXEMPT_FILENAMES, extract_frontmatter
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.rule_registry import rule_reference, skilllint_rule
+from skilllint.source_location import SourceLocation
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -323,7 +324,21 @@ def check_pa001(path: Path) -> ValidationResult:
     for agent_md in sorted(agents_dir.rglob("*.md")):
         if not agent_md.is_file() or agent_md.name in FRONTMATTER_EXEMPT_FILENAMES:
             continue
-        content = agent_md.read_text(encoding="utf-8")
+        try:
+            content = agent_md.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            rel = str(agent_md.relative_to(plugin_dir))
+            errors.append(
+                ValidationIssue(
+                    field=rel,
+                    severity="error",
+                    message=f"Could not read file: {exc}",
+                    code=_FM002_CODE,
+                    source_location=SourceLocation(path=agent_md),
+                    docs_url=rule_reference(_FM002_CODE),
+                )
+            )
+            continue
         fm_text, _start, _end = extract_frontmatter(content)
         if fm_text is None:
             continue

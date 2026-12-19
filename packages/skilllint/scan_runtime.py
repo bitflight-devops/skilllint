@@ -10,6 +10,7 @@ from __future__ import annotations
 import fnmatch
 import functools
 import os
+import stat
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field as dataclass_field, replace
 from pathlib import Path, PurePath
@@ -31,6 +32,7 @@ from .boundary.component_references import (
 from .claude_command_context import plugin_command_context, plugin_command_subtree_paths, registered_plugin_skill
 from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
+from .models import SourceEntry
 from .plugin_manifest import _load_plugin_json
 from .reporting import CIReporter, ConsoleReporter, FileResults, Reporter
 
@@ -189,6 +191,125 @@ def find_link_scope_plugin_dir(path: Path, adapters: Sequence[PlatformAdapter] |
 def find_marketplace_dir(path: Path) -> Path | None:
     """Return the nearest marketplace root containing marketplace.json."""
     return _find_anchor_dir(path, ".claude-plugin/marketplace.json")
+
+
+def resolve_plugin_root(path: Path) -> Path:
+    """Return the plugin root directory for a plugin directory or manifest path."""
+    if path.is_dir():
+        return path
+    if is_plugin_layout_root(path.parent):
+        return path.parent
+    if is_plugin_layout_root(path.parent.parent):
+        return path.parent.parent
+    return path.parent
+
+
+def has_plugin_manifest(directory: Path) -> bool:
+    """Return whether *directory* itself holds a declared plugin manifest (not marketplace-only)."""
+    if not directory.is_dir():
+        return False
+    dir_name = Path(os.path.normpath(directory.absolute())).name
+    is_overlay_metadata_dir = dir_name.startswith(".") and dir_name.endswith("-plugin")
+    for manifest_path in _layout_manifest_paths():
+        if PurePath(manifest_path).parts == ("plugin.json",) and is_overlay_metadata_dir:
+            continue
+        if (directory / manifest_path).is_file():
+            return True
+    return False
+
+
+def _has_symlink_component(plugin_abs: Path, rel_path: Path) -> bool:
+    """Return True if any directory segment between *plugin_abs* and *rel_path* is a symlink."""
+    current = plugin_abs
+    for part in rel_path.parts[:-1]:
+        current /= part
+        try:
+            if stat.S_ISLNK(current.lstat().st_mode):
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def _iter_git_plugin_candidates(plugin_root: Path, plugin_abs: Path) -> list[Path] | None:
+    try:
+        repo = Repo(plugin_abs, search_parent_directories=True)
+    except (InvalidGitRepositoryError, NoSuchPathError):
+        return None
+    repo_root = Path(repo.working_tree_dir).resolve() if repo.working_tree_dir is not None else None
+    plugin_real = plugin_root.resolve()
+    if repo_root is None or not plugin_real.is_relative_to(repo_root):
+        return None
+    rel_prefix = plugin_real.relative_to(repo_root).as_posix()
+    ls_args = ["-z", "--cached", "--others", "--exclude-standard"]
+    if rel_prefix != ".":
+        ls_args.extend(["--", f":(literal){rel_prefix}"])
+    try:
+        raw = repo.git.ls_files(*ls_args, stdout_as_string=False, strip_newline_in_stdout=False)
+        if not isinstance(raw, bytes):
+            return None
+        return [
+            plugin_abs / (repo_root / os.fsdecode(item)).relative_to(plugin_real) for item in raw.split(b"\0") if item
+        ]
+    except (GitCommandError, ValueError):
+        return None
+
+
+def _iter_plugin_candidate_paths(plugin_root: Path) -> list[Path]:
+    """Return candidate paths under *plugin_root* via git index/worktree or pruned os.walk."""
+    plugin_abs = Path(os.path.normpath(plugin_root.absolute()))
+    git_candidates = _iter_git_plugin_candidates(plugin_root, plugin_abs)
+    if git_candidates is not None:
+        return git_candidates
+
+    candidates: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(plugin_root, followlinks=False):
+        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIR_NAMES]
+        base = Path(dirpath)
+        candidates.extend(base / name for name in filenames)
+    return candidates
+
+
+def enumerate_plugin_source_files(plugin_root: Path) -> list[SourceEntry]:
+    """Enumerate regular non-symlinked source files in *plugin_root* with worktree byte sizes.
+
+    Uses ``git`` tracked + untracked-non-ignored files when inside a Git
+    repository, or ``os.walk(followlinks=False)`` otherwise, applying
+    ``EXCLUDED_DIR_NAMES`` and ``.pluginvalidatorignore`` uniformly on both
+    branches and skipping symlinks (files and intermediate directories) via
+    ``lstat()``.
+    """
+    if not plugin_root.is_dir():
+        return []
+    plugin_abs = Path(os.path.normpath(plugin_root.absolute()))
+    ignore_patterns = _load_ignore_patterns()
+    entries: list[SourceEntry] = []
+    seen_rel: set[str] = set()
+
+    for candidate in _iter_plugin_candidate_paths(plugin_root):
+        candidate_abs = Path(os.path.normpath(candidate.absolute()))
+        if not candidate_abs.is_relative_to(plugin_abs):
+            continue
+        rel_obj = candidate_abs.relative_to(plugin_abs)
+        rel_path = rel_obj.as_posix()
+        if not rel_path or rel_path == "." or rel_path in seen_rel:
+            continue
+        if any(part in EXCLUDED_DIR_NAMES for part in PurePath(rel_path).parts[:-1]):
+            continue
+        if _has_symlink_component(plugin_abs, rel_obj):
+            continue
+        if ignore_patterns and _is_ignored(candidate, ignore_patterns):
+            continue
+        try:
+            st = candidate.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            continue
+        seen_rel.add(rel_path)
+        entries.append(SourceEntry(path=candidate, rel_path=rel_path, size_bytes=st.st_size))
+
+    return sorted(entries, key=lambda entry: entry.rel_path)
 
 
 # ---------------------------------------------------------------------------
@@ -1329,7 +1450,50 @@ def collect_validation_results(
 
     _coalesce_command_map_names(all_results)
     _coalesce_sk010_issues(all_results)
+    _coalesce_file_read_errors(all_results)
+    _coalesce_pl008_issues(all_results)
     return CheckRun(results=all_results, fixes=all_fixes)
+
+
+def _pl008_identity(issue: ValidationIssue, fallback_path: Path) -> str | None:
+    if str(issue.code) != "PL008":
+        return None
+    if issue.source_location is not None:
+        return os.path.normpath(issue.source_location.path.absolute())
+    return f"{os.path.normpath(fallback_path.absolute())}::{issue.field}"
+
+
+def _filter_pl008_bucket(
+    bucket: list[ValidationIssue], file_path: Path, seen: set[str]
+) -> tuple[list[ValidationIssue], bool]:
+    filtered: list[ValidationIssue] = []
+    changed = False
+    for issue in bucket:
+        ident = _pl008_identity(issue, file_path)
+        if ident is not None:
+            if ident in seen:
+                changed = True
+                continue
+            seen.add(ident)
+        filtered.append(issue)
+    return filtered, changed
+
+
+def _coalesce_pl008_issues(results: FileResults) -> None:
+    """Keep one PL008 finding per source file across overlapping plugin targets."""
+    seen: set[str] = set()
+    for file_path, groups in results.items():
+        for index, (name, result) in enumerate(groups):
+            errors, err_changed = _filter_pl008_bucket(result.errors, file_path, seen)
+            warnings, warn_changed = _filter_pl008_bucket(result.warnings, file_path, seen)
+            info, info_changed = _filter_pl008_bucket(result.info, file_path, seen)
+            if err_changed or warn_changed or info_changed:
+                groups[index] = (
+                    name,
+                    result.model_copy(
+                        update={"passed": not errors, "errors": errors, "warnings": warnings, "info": info}
+                    ),
+                )
 
 
 def _sk010_identity(issue: ValidationIssue) -> tuple[str, int | None, int | None] | None:
@@ -1407,6 +1571,46 @@ def _coalesce_sk010_issues(results: FileResults) -> None:
                         update={"passed": not errors, "errors": errors, "warnings": warnings, "info": info}
                     ),
                 )
+
+
+def _direct_fm002_claims(results: FileResults) -> set[str]:
+    direct_claimed: set[str] = set()
+    for file_path, groups in results.items():
+        file_key = os.path.normpath(_ignore_path(file_path).absolute())
+        for _name, result in groups:
+            for issue in result.errors:
+                if str(issue.code) == "FM002" and issue.source_location is not None:
+                    src_key = os.path.normpath(issue.source_location.path.absolute())
+                    if src_key == file_key:
+                        direct_claimed.add(src_key)
+    return direct_claimed
+
+
+def _keep_fm002_issue(issue: ValidationIssue, file_key: str, direct_claimed: set[str], seen_paths: set[str]) -> bool:
+    if str(issue.code) != "FM002" or issue.source_location is None:
+        return True
+    src_key = os.path.normpath(issue.source_location.path.absolute())
+    if src_key in direct_claimed and src_key != file_key:
+        return False
+    if src_key in seen_paths:
+        return False
+    seen_paths.add(src_key)
+    return True
+
+
+def _coalesce_file_read_errors(results: FileResults) -> None:
+    """Keep a single FM002 read/decode error per broken file, preferring direct file targets."""
+    direct_claimed = _direct_fm002_claims(results)
+    seen_paths: set[str] = set()
+    for file_path, groups in results.items():
+        file_key = os.path.normpath(_ignore_path(file_path).absolute())
+        for index, (name, result) in enumerate(groups):
+            errors = [
+                issue for issue in result.errors if _keep_fm002_issue(issue, file_key, direct_claimed, seen_paths)
+            ]
+            if len(errors) == len(result.errors):
+                continue
+            groups[index] = (name, result.model_copy(update={"passed": not errors, "errors": errors}))
 
 
 def _coalesce_command_map_names(results: FileResults) -> None:

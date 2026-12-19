@@ -26,8 +26,9 @@ from skilllint.scan_runtime import (
     _glob_excluding,
     _is_ignored,
     _load_ignore_patterns,
-    is_plugin_layout_root,
+    resolve_plugin_root,
 )
+from skilllint.source_location import SourceLocation
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD, count_tokens
 
 
@@ -76,13 +77,14 @@ class DescriptionValidator:
 
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             errors.append(
                 ValidationIssue(
                     field="(file)",
                     severity="error",
                     message=f"Could not read file: {exc}",
                     code="FM002",
+                    source_location=SourceLocation(path=path),
                     docs_url=rule_reference("FM002"),
                 )
             )
@@ -167,13 +169,14 @@ class ComplexityValidator:
 
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             errors.append(
                 ValidationIssue(
                     field="(file)",
                     severity="error",
                     message=f"Could not read file: {exc}",
                     code="FM002",
+                    source_location=SourceLocation(path=path),
                     docs_url=rule_reference("FM002"),
                 )
             )
@@ -238,12 +241,13 @@ class MarkdownTokenCounter:
         """
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             error = ValidationIssue(
                 field="(file)",
                 severity="error",
                 message=f"Could not read file: {exc}",
                 code="FM002",
+                source_location=SourceLocation(path=path),
                 docs_url=rule_reference("FM002"),
             )
             return ValidationResult(passed=False, errors=[error], warnings=[], info=[])
@@ -261,7 +265,7 @@ class MarkdownTokenCounter:
         """
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return None
 
         if body_only:
@@ -288,16 +292,6 @@ class MarkdownProseValidator:
         """Initialize prose validator scoped by file type and optional platform."""
         self.file_type = file_type
         self.platform = platform.replace("_", "-") if platform is not None else None
-
-    @staticmethod
-    def _plugin_root_for(path: Path) -> Path:
-        if path.is_dir():
-            return path
-        if is_plugin_layout_root(path.parent):
-            return path.parent
-        if is_plugin_layout_root(path.parent.parent):
-            return path.parent.parent
-        return path.parent
 
     @staticmethod
     def _reference_targets(base_dir: Path) -> list[tuple[Path, str]]:
@@ -331,7 +325,7 @@ class MarkdownProseValidator:
         if detected == FileType.REFERENCE or (path.is_file() and path.suffix.lower() == ".md"):
             return [(path, path.name)] if path.is_file() and not path.is_symlink() else []
         if detected == FileType.PLUGIN:
-            return self._reference_targets(self._plugin_root_for(path))
+            return self._reference_targets(resolve_plugin_root(path))
         return []
 
     @staticmethod

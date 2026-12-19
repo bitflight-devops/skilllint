@@ -17,9 +17,12 @@ from skilllint.limits import (
     BODY_TOKEN_ERROR,
     BODY_TOKEN_WARNING,
     COMPATIBILITY_MAX_LENGTH,
+    DEPENDENCY_LOCK_NAMES,
     DESCRIPTION_MAX_LENGTH,
     DESCRIPTION_MIN_LENGTH,
     LICENSE_MAX_LENGTH,
+    MAX_DEPENDENCY_LOCK_BYTES,
+    MAX_SOURCE_FILE_BYTES,
     METADATA_TOKEN_BUDGET,
     NAME_MAX_LENGTH,
     NAME_MIN_LENGTH,
@@ -152,3 +155,14 @@ class TestLegacyAliases:
     def test_recommended_description_length_matches_max(self) -> None:
         """RECOMMENDED_DESCRIPTION_LENGTH equals DESCRIPTION_MAX_LENGTH."""
         assert RECOMMENDED_DESCRIPTION_LENGTH == DESCRIPTION_MAX_LENGTH
+
+
+class TestPluginSourceBudgetThresholds:
+    """Tests for PL008 byte budget constants."""
+
+    def test_source_and_lockfile_byte_caps(self) -> None:
+        assert MAX_SOURCE_FILE_BYTES == 150_000
+        assert MAX_DEPENDENCY_LOCK_BYTES == 2_000_000
+        assert MAX_SOURCE_FILE_BYTES < MAX_DEPENDENCY_LOCK_BYTES
+        assert "uv.lock" in DEPENDENCY_LOCK_NAMES
+        assert "package-lock.json" in DEPENDENCY_LOCK_NAMES

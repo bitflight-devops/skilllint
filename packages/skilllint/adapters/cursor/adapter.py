@@ -40,7 +40,7 @@ class CursorAdapter:
 
     def applicable_rules(self) -> set[str]:
         """Return the rule series routed for explicit Cursor validation."""
-        return {"AS", "CU", "FM", "SK", "LK"}
+        return {"AS", "CU", "FM", "SK", "LK", "PL"}
 
     def plugin_layouts(self) -> tuple[PluginLayout, ...]:
         """Return portable and Cursor-specific plugin-root markers.

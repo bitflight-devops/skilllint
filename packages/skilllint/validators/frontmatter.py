@@ -777,7 +777,7 @@ class FrontmatterValidator:
 
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return []
 
         # Detect file type
@@ -1038,13 +1038,14 @@ class NameFormatValidator:
 
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as e:
+        except (OSError, UnicodeDecodeError) as e:
             errors.append(
                 ValidationIssue(
                     field="(file)",
                     severity="error",
                     message=f"Could not read file: {e}",
                     code=FM002,
+                    source_location=SourceLocation(path=path),
                     docs_url=rule_reference(FM002),
                 )
             )
@@ -1202,7 +1203,7 @@ class NameFormatValidator:
         """
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return None
         fm_text, _start, _end = extract_frontmatter(content)
         if fm_text is None:

@@ -29,6 +29,7 @@ VALIDATOR_OWNERSHIP: dict[str, ValidatorOwnership] = {
     "NamespaceReferenceValidator": ValidatorOwnership.LINT,
     "MarkdownTokenCounter": ValidatorOwnership.LINT,
     "MarkdownProseValidator": ValidatorOwnership.LINT,
+    "PluginSourceBudgetValidator": ValidatorOwnership.LINT,
     "AsSeriesValidator": ValidatorOwnership.LINT,
 }
 
@@ -46,6 +47,7 @@ VALIDATOR_CONSTRAINT_SCOPES: dict[str, set[str]] = {
     "NamespaceReferenceValidator": {"shared", "provider_specific"},
     "MarkdownTokenCounter": {"shared", "provider_specific"},
     "MarkdownProseValidator": {"shared", "provider_specific"},
+    "PluginSourceBudgetValidator": {"shared", "provider_specific"},
     "AsSeriesValidator": {"shared", "provider_specific"},
 }
 
