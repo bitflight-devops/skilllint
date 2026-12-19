@@ -28,6 +28,7 @@ VALIDATOR_OWNERSHIP: dict[str, ValidatorOwnership] = {
     "ProgressiveDisclosureValidator": ValidatorOwnership.LINT,
     "NamespaceReferenceValidator": ValidatorOwnership.LINT,
     "MarkdownTokenCounter": ValidatorOwnership.LINT,
+    "MarkdownProseValidator": ValidatorOwnership.LINT,
     "AsSeriesValidator": ValidatorOwnership.LINT,
 }
 
@@ -44,6 +45,7 @@ VALIDATOR_CONSTRAINT_SCOPES: dict[str, set[str]] = {
     "ProgressiveDisclosureValidator": {"shared", "provider_specific"},
     "NamespaceReferenceValidator": {"shared", "provider_specific"},
     "MarkdownTokenCounter": {"shared", "provider_specific"},
+    "MarkdownProseValidator": {"shared", "provider_specific"},
     "AsSeriesValidator": {"shared", "provider_specific"},
 }
 

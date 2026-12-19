@@ -7,6 +7,7 @@ trees, invoke external processes, or own CLI orchestration.
 
 from __future__ import annotations
 
+import operator
 from pathlib import Path
 
 from ruamel.yaml import YAMLError
@@ -16,10 +17,17 @@ from skilllint.frontmatter_core import extract_frontmatter
 from skilllint.frontmatter_delimiters import markdown_body
 from skilllint.frontmatter_yaml import _safe_load_yaml
 from skilllint.models import ValidationIssue, ValidationResult, YamlValue
-from skilllint.policy import DEFAULT_THRESHOLDS, ValidationPolicy
+from skilllint.policy import DEFAULT_THRESHOLDS, ValidationPolicy, _resolve_policy, is_rule_enabled, merge_cli_preset
 from skilllint.rule_registry import rule_reference
-from skilllint.rules.sk_series import check_sk004, check_sk005
+from skilllint.rules.sk_series import check_sk004, check_sk005, check_sk010
 from skilllint.rules.tc_series import check_tc001
+from skilllint.scan_runtime import (
+    _build_gitignore_set,
+    _glob_excluding,
+    _is_ignored,
+    _load_ignore_patterns,
+    is_plugin_layout_root,
+)
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD, count_tokens
 
 
@@ -29,7 +37,16 @@ def _coerce_validation_issues(issues: list[ValidationIssue]) -> list[ValidationI
     Returns:
         Equivalent issues re-instantiated as ``ValidationIssue``.
     """
-    return [ValidationIssue.model_validate(issue.model_dump()) for issue in issues]
+    return [
+        issue
+        if type(issue) is ValidationIssue
+        else ValidationIssue.model_validate({
+            **issue.model_dump(),
+            "authority": issue.authority,
+            "source_location": issue.source_location,
+        })
+        for issue in issues
+    ]
 
 
 class DescriptionValidator:
@@ -264,4 +281,110 @@ class MarkdownTokenCounter:
         raise NotImplementedError("Token counting is read-only, no fixes to apply.")
 
 
-__all__ = ["ComplexityValidator", "DescriptionValidator", "MarkdownTokenCounter"]
+class MarkdownProseValidator:
+    """Validate Markdown prose paragraphs for mid-sentence hard wraps (SK010)."""
+
+    def __init__(self, file_type: FileType | None = None, platform: str | None = None) -> None:
+        """Initialize prose validator scoped by file type and optional platform."""
+        self.file_type = file_type
+        self.platform = platform.replace("_", "-") if platform is not None else None
+
+    @staticmethod
+    def _plugin_root_for(path: Path) -> Path:
+        if path.is_dir():
+            return path
+        if is_plugin_layout_root(path.parent):
+            return path.parent
+        if is_plugin_layout_root(path.parent.parent):
+            return path.parent.parent
+        return path.parent
+
+    @staticmethod
+    def _reference_targets(base_dir: Path) -> list[tuple[Path, str]]:
+        refs_dir = base_dir / "references"
+        if not refs_dir.is_dir():
+            return []
+        candidates = [
+            ref_path
+            for ref_path in _glob_excluding(refs_dir, "**/*.md")
+            if not ref_path.is_symlink() and ref_path.is_file()
+        ]
+        if not candidates:
+            return []
+        ignore_patterns = _load_ignore_patterns()
+        gitignored = _build_gitignore_set(candidates, base_dir)
+        targets: list[tuple[Path, str]] = []
+        for ref_path in candidates:
+            if str(ref_path.resolve()) in gitignored or (ignore_patterns and _is_ignored(ref_path, ignore_patterns)):
+                continue
+            targets.append((ref_path, ref_path.relative_to(base_dir).as_posix()))
+        return sorted(targets, key=operator.itemgetter(1))
+
+    def _collect_targets(self, path: Path) -> list[tuple[Path, str]]:
+        detected = self.file_type if self.file_type is not None else FileType.detect_file_type(path)
+        if detected == FileType.SKILL or path.name == "SKILL.md":
+            targets: list[tuple[Path, str]] = []
+            if path.is_file() and not path.is_symlink():
+                targets.append((path, path.name))
+            targets.extend(self._reference_targets(path.parent))
+            return targets
+        if detected == FileType.REFERENCE or (path.is_file() and path.suffix.lower() == ".md"):
+            return [(path, path.name)] if path.is_file() and not path.is_symlink() else []
+        if detected == FileType.PLUGIN:
+            return self._reference_targets(self._plugin_root_for(path))
+        return []
+
+    @staticmethod
+    def _policy_for_target(
+        target_path: Path,
+        primary_path: Path,
+        primary_policy: ValidationPolicy | None,
+        cache: dict[str, tuple[ValidationPolicy, Path | None]],
+    ) -> ValidationPolicy | None:
+        if target_path == primary_path:
+            return primary_policy
+        ref_policy, ref_root = _resolve_policy(target_path, cache)
+        if ref_root is None:
+            return primary_policy
+        if primary_policy is not None and ref_policy.explicit_preset is None and not ref_policy.enable:
+            return ValidationPolicy(
+                thresholds=ref_policy.thresholds,
+                severity=ref_policy.severity,
+                ignore=ref_policy.ignore,
+                preset=primary_policy.preset,
+                enable=primary_policy.enable,
+                cli_preset=primary_policy.cli_preset,
+                explicit_preset=primary_policy.explicit_preset,
+            )
+        cli_preset = primary_policy.cli_preset if primary_policy is not None else None
+        return merge_cli_preset(ref_policy, cli_preset)
+
+    def validate(self, path: Path, policy: ValidationPolicy | None = None) -> ValidationResult:
+        """Validate SKILL.md, references/*.md, or plugin-root references/*.md for SK010."""
+        warnings: list[ValidationIssue] = []
+        policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = {}
+        for target_path, field_name in self._collect_targets(path):
+            target_policy = self._policy_for_target(target_path, path, policy, policy_cache)
+            if not is_rule_enabled("SK010", target_policy):
+                continue
+            try:
+                content = target_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+            warnings.extend(check_sk010(content, target_path, field=field_name))
+        return ValidationResult(passed=True, errors=[], warnings=warnings, info=[])
+
+    def can_fix(self) -> bool:
+        """Return False; joining wrapped prose requires author judgement."""
+        return False
+
+    def fix(self, path: Path) -> list[str]:
+        """Reject automatic prose rewrapping.
+
+        Raises:
+            NotImplementedError: Always; prose editing is manual.
+        """
+        raise NotImplementedError("SK010 cannot be auto-fixed. Rewrapping prose requires author judgment.")
+
+
+__all__ = ["ComplexityValidator", "DescriptionValidator", "MarkdownProseValidator", "MarkdownTokenCounter"]

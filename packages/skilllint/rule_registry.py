@@ -155,6 +155,7 @@ class RuleEntry(BaseModel):
     authority: RuleAuthority | None = None
     client_load_behavior: ClientLoadBehavior | None = None
     fixable: bool = False
+    default_enabled: bool = True
 
 
 # Global registry: rule ID → RuleEntry
@@ -177,6 +178,7 @@ def skilllint_rule(
     authority: dict | None = None,
     client_load_behavior: ClientLoadBehavior | None = None,
     fixable: bool = False,
+    default_enabled: bool = True,
 ) -> Callable[[Callable], Callable]:
     """Decorator to register a validator function as a rule.
 
@@ -230,6 +232,7 @@ def skilllint_rule(
             authority=rule_authority,
             client_load_behavior=client_load_behavior,
             fixable=fixable,
+            default_enabled=default_enabled,
         )
         RULE_REGISTRY[rule_id.upper()] = entry
         return fn
