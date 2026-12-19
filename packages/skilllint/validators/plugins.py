@@ -37,7 +37,6 @@ from skilllint.rules.pl_series import (
     check_pl008,
     check_plugin_markdown_utf8,
     claude_validation_failure_issue,
-    enumerate_plugin_source_files,
 )
 from skilllint.rules.pr_series import check_pr001, check_pr002, check_pr005
 from skilllint.scan_runtime import (
@@ -45,11 +44,11 @@ from skilllint.scan_runtime import (
     _glob_excluding,
     _is_ignored,
     _load_ignore_patterns,
+    enumerate_plugin_source_files,
     find_link_scope_plugin_dir as _scan_find_link_scope_plugin_dir,
     find_marketplace_dir,
     find_plugin_dir,
     has_plugin_manifest,
-    is_canonical_plugin_target,
     resolve_plugin_root,
 )
 from skilllint.source_location import SourceLocation
@@ -687,9 +686,7 @@ class PluginSourceBudgetValidator:
     def validate(self, path: Path, policy: ValidationPolicy | None = None) -> ValidationResult:
         """Check plugin Markdown UTF-8 encoding and, when enabled, PL008 file size budgets."""
         plugin_root = resolve_plugin_root(path)
-        if not has_plugin_manifest(plugin_root) or not is_canonical_plugin_target(
-            path, plugin_root, platform=self.platform
-        ):
+        if not has_plugin_manifest(plugin_root):
             return ValidationResult(passed=True, errors=[], warnings=[], info=[])
 
         entries = enumerate_plugin_source_files(plugin_root)

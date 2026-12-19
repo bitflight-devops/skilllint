@@ -1,6 +1,7 @@
-"""PL-series plugin structure rules (PL001-PL006).
+"""PL-series plugin structure rules (PL001-PL008).
 
-PL001-PL006 detection lives here. ``PluginStructureValidator`` in
+PL001-PL006 and PL008 detection lives here (note: PL007 is unassigned because
+unreadable or non-UTF-8 Markdown files report ``FM002``). ``PluginStructureValidator`` in
 ``validators/plugins.py`` is a thin wrapper: it locates the plugin directory,
 runs the ``claude plugin validate`` subprocess, calls these rule functions,
 and packages the result into a ``ValidationResult``.  PL006 has no auto-fix:
@@ -34,6 +35,7 @@ Rule IDs and default severities:
     | PL004 | Component path does not start with './'                   | error     |
     | PL005 | Referenced component file does not exist                  | error     |
     | PL006 | marketplace.json has invalid top-level keys               | split*    |
+    | PL008 | Plugin source file exceeds byte budget (opt-in)           | info      |
     +-------+-----------------------------------------------------------+-----------+
 
     * PL006 severity is not uniform: unrecognized top-level keys are a
@@ -49,23 +51,17 @@ so this rule module does not depend on the legacy validation/CLI module.
 from __future__ import annotations
 
 import itertools
-import os
 import re
-import stat
 import unicodedata
-from dataclasses import dataclass
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import msgspec
-from git import Repo
-from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
 from skilllint.boundary.component_references import command_source_references_from_raw
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
 from skilllint.limits import DEPENDENCY_LOCK_NAMES, MAX_DEPENDENCY_LOCK_BYTES, MAX_SOURCE_FILE_BYTES
 from skilllint.rule_registry import _make_issue, rule_reference, skilllint_rule
-from skilllint.scan_runtime import EXCLUDED_DIR_NAMES, _is_ignored, _load_ignore_patterns
 from skilllint.source_location import SourceLocation
 
 if TYPE_CHECKING:
@@ -73,7 +69,7 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue
 
-    from skilllint.models import ValidationIssue, YamlValue
+    from skilllint.models import SourceEntry, ValidationIssue, YamlValue
 
 # ---------------------------------------------------------------------------
 # Spec sources
@@ -1020,100 +1016,6 @@ def check_pl006(plugin_dir: Path) -> list[ValidationIssue]:
     ]
 
 
-@dataclass(frozen=True, slots=True)
-class SourceEntry:
-    """Regular non-symlinked source file inside a plugin directory."""
-
-    path: Path
-    rel_path: str
-    size_bytes: int
-
-
-def _has_symlink_component(plugin_abs: Path, rel_path: Path) -> bool:
-    """Return True if any directory segment between *plugin_abs* and *rel_path* is a symlink."""
-    current = plugin_abs
-    for part in rel_path.parts[:-1]:
-        current /= part
-        try:
-            if stat.S_ISLNK(current.lstat().st_mode):
-                return True
-        except OSError:
-            return True
-    return False
-
-
-def _iter_plugin_candidate_paths(plugin_root: Path) -> list[Path]:
-    """Return candidate paths under *plugin_root* via git index/worktree or pruned os.walk."""
-    plugin_abs = Path(os.path.normpath(plugin_root.absolute()))
-    try:
-        repo = Repo(plugin_abs, search_parent_directories=True)
-    except (InvalidGitRepositoryError, NoSuchPathError):
-        repo = None
-
-    if repo is not None and repo.working_tree_dir is not None:
-        repo_root = Path(os.path.normpath(Path(repo.working_tree_dir).absolute()))
-        if plugin_abs.is_relative_to(repo_root):
-            rel_prefix = plugin_abs.relative_to(repo_root).as_posix()
-            ls_args = ["-z", "--cached", "--others", "--exclude-standard"]
-            if rel_prefix != ".":
-                ls_args.extend(["--", f":(literal){rel_prefix}"])
-            try:
-                raw = repo.git.ls_files(*ls_args, stdout_as_string=False, strip_newline_in_stdout=False)
-                if isinstance(raw, bytes):
-                    return [repo_root / os.fsdecode(item) for item in raw.split(b"\0") if item]
-            except GitCommandError:
-                pass
-
-    candidates: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(plugin_root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIR_NAMES]
-        base = Path(dirpath)
-        candidates.extend(base / name for name in filenames)
-    return candidates
-
-
-def enumerate_plugin_source_files(plugin_root: Path) -> list[SourceEntry]:
-    """Enumerate regular non-symlinked source files in *plugin_root* with worktree byte sizes.
-
-    Uses ``git`` tracked + untracked-non-ignored files when inside a Git
-    repository, or ``os.walk(followlinks=False)`` otherwise, applying
-    ``EXCLUDED_DIR_NAMES`` and ``.pluginvalidatorignore`` uniformly on both
-    branches and skipping symlinks (files and intermediate directories) via
-    ``lstat()``.
-    """
-    if not plugin_root.is_dir():
-        return []
-    plugin_abs = Path(os.path.normpath(plugin_root.absolute()))
-    ignore_patterns = _load_ignore_patterns()
-    entries: list[SourceEntry] = []
-    seen_rel: set[str] = set()
-
-    for candidate in _iter_plugin_candidate_paths(plugin_root):
-        candidate_abs = Path(os.path.normpath(candidate.absolute()))
-        if not candidate_abs.is_relative_to(plugin_abs):
-            continue
-        rel_obj = candidate_abs.relative_to(plugin_abs)
-        rel_path = rel_obj.as_posix()
-        if not rel_path or rel_path == "." or rel_path in seen_rel:
-            continue
-        if any(part in EXCLUDED_DIR_NAMES for part in PurePath(rel_path).parts[:-1]):
-            continue
-        if _has_symlink_component(plugin_abs, rel_obj):
-            continue
-        if ignore_patterns and _is_ignored(candidate, ignore_patterns):
-            continue
-        try:
-            st = candidate.lstat()
-        except OSError:
-            continue
-        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-            continue
-        seen_rel.add(rel_path)
-        entries.append(SourceEntry(path=candidate, rel_path=rel_path, size_bytes=st.st_size))
-
-    return sorted(entries, key=lambda entry: entry.rel_path)
-
-
 def check_plugin_markdown_utf8(entries: Sequence[SourceEntry]) -> list[ValidationIssue]:
     """Check every Markdown file in *entries* for strict UTF-8 readability (FM002)."""
     from skilllint.models import ValidationIssue  # noqa: PLC0415
@@ -1205,7 +1107,6 @@ __all__ = [
     "MARKETPLACE_MANIFEST_SCHEMA_URL",
     "MARKETPLACE_METADATA_RELOCATABLE_KEYS",
     "PLUGIN_MANIFEST_SCHEMA_URL",
-    "SourceEntry",
     "analyze_marketplace_root_keys",
     "check_pl001",
     "check_pl002",
@@ -1216,5 +1117,4 @@ __all__ = [
     "check_pl008",
     "check_plugin_markdown_utf8",
     "claude_validation_failure_issue",
-    "enumerate_plugin_source_files",
 ]

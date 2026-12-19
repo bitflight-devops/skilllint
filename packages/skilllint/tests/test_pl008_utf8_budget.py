@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,6 +12,7 @@ from git import Repo
 from typer.testing import CliRunner
 
 from skilllint.limits import MAX_DEPENDENCY_LOCK_BYTES, MAX_SOURCE_FILE_BYTES
+from skilllint.models import SourceEntry
 from skilllint.plugin_validator import (
     ComplexityValidator,
     DescriptionValidator,
@@ -20,12 +23,8 @@ from skilllint.plugin_validator import (
     ValidationPolicy,
     app,
 )
-from skilllint.rules.pl_series import (
-    SourceEntry,
-    check_pl008,
-    check_plugin_markdown_utf8,
-    enumerate_plugin_source_files,
-)
+from skilllint.rules.pl_series import check_pl008, check_plugin_markdown_utf8
+from skilllint.scan_runtime import enumerate_plugin_source_files
 
 
 class TestNonUtf8CrashFixAndFm002Dedup:
@@ -295,3 +294,92 @@ class TestPluginSourceBudgetCliAndPolicy:
         items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
         pl008_items = [item for item in items if item.get("code") == "PL008"]
         assert [(item["path"], item["field"]) for item in pl008_items] == [(str(nested), "big.bin")]
+
+    def test_import_skilllint_rules_does_not_import_git_or_scan_runtime(self) -> None:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys, skilllint.rules; assert 'git' not in sys.modules; assert 'skilllint.scan_runtime' not in sys.modules",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+    def test_explicit_single_file_manifests_retain_pl008_and_full_scan_coalesces(self, tmp_path: Path) -> None:
+        plugin_dir = tmp_path / "dual"
+        (plugin_dir / ".claude-plugin").mkdir(parents=True)
+        claude_manifest = plugin_dir / ".claude-plugin" / "plugin.json"
+        claude_manifest.write_text('{"name": "dual"}')
+        (plugin_dir / ".codex-plugin").mkdir()
+        (plugin_dir / ".codex-plugin" / "plugin.json").write_text('{"name": "dual"}')
+        portable_manifest = plugin_dir / "plugin.json"
+        portable_manifest.write_text('{"name": "dual"}')
+        (plugin_dir / "assets").mkdir()
+        (plugin_dir / "assets" / "blob.bin").write_bytes(b"a" * (MAX_SOURCE_FILE_BYTES + 1))
+
+        for manifest in (claude_manifest, portable_manifest):
+            res = CliRunner().invoke(
+                app, ["check", "--preset", "recommended", "--verbose", "--output-format", "json-lines", str(manifest)]
+            )
+            assert res.exit_code == 0, res.output
+            items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+            assert [(item["code"], item["field"]) for item in items if item.get("code") == "PL008"] == [
+                ("PL008", "assets/blob.bin")
+            ]
+
+        full_res = CliRunner().invoke(
+            app,
+            [
+                "check",
+                "--platform",
+                "codex",
+                "--preset",
+                "recommended",
+                "--verbose",
+                "--output-format",
+                "json-lines",
+                str(plugin_dir),
+            ],
+        )
+        assert full_res.exit_code == 0, full_res.output
+        full_items = [json.loads(line) for line in full_res.stdout.splitlines() if line.startswith("{")]
+        assert [item["field"] for item in full_items if item.get("code") == "PL008"] == ["assets/blob.bin"]
+
+    def test_enumerate_honors_gitignore_when_plugin_root_has_symlinked_ancestor(self, tmp_path: Path) -> None:
+        real_root = tmp_path / "real"
+        repo_dir = real_root / "repo"
+        plugin_dir = repo_dir / "plugins" / "demo"
+        plugin_dir.mkdir(parents=True)
+        repo = Repo.init(repo_dir)
+        (repo_dir / ".gitignore").write_text("*.bin\n", encoding="utf-8")
+        (plugin_dir / "kept.md").write_text("# Demo\n", encoding="utf-8")
+        (plugin_dir / "ignored.bin").write_bytes(b"x" * (MAX_SOURCE_FILE_BYTES + 1))
+        repo.index.add([".gitignore", "plugins/demo/kept.md"])
+        repo.index.commit("init")
+
+        link_parent = tmp_path / "alias"
+        link_parent.symlink_to(real_root)
+        aliased_plugin = link_parent / "repo" / "plugins" / "demo"
+        rels = [entry.rel_path for entry in enumerate_plugin_source_files(aliased_plugin)]
+        assert "kept.md" in rels
+        assert "ignored.bin" not in rels
+
+    def test_claude_platform_skill_dir_retains_fm002_on_broken_skill_md(self, tmp_path: Path) -> None:
+        plugin_dir = tmp_path / "demo"
+        (plugin_dir / ".claude-plugin").mkdir(parents=True)
+        (plugin_dir / ".claude-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        bad_skill = plugin_dir / "skills" / "bad"
+        bad_skill.mkdir(parents=True)
+        (bad_skill / "SKILL.md").write_bytes(b"---\nname: bad\n---\n\xff\xfeinvalid")
+
+        res = CliRunner().invoke(
+            app, ["check", "--platform", "claude-code", "--output-format", "json-lines", str(plugin_dir)]
+        )
+        assert res.exit_code == 1
+        items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+        fm002_items = [item for item in items if item.get("code") == "FM002"]
+        assert len(fm002_items) == 1
+        assert fm002_items[0]["path"] == str(bad_skill / "SKILL.md")
