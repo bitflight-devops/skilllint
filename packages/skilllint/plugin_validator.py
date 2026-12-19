@@ -1758,6 +1758,8 @@ def main(
                 violations_to_result=violations_to_result,
                 adapters=ADAPTERS,
                 include_gitignore=include_gitignore,
+                preset=preset,
+                policy_cache=per_run_policy_cache,
             )
 
         run_validation_loop(
@@ -1775,6 +1777,8 @@ def main(
             adapters=ADAPTERS,
             record_console=record_console,
             include_gitignore=include_gitignore,
+            preset=preset,
+            policy_cache=per_run_policy_cache,
         )
         return None
 

@@ -1,4 +1,4 @@
-"""SK-series skill quality rules (SK004-SK008, SK010).
+"""SK-series skill quality rules (SK004-SK008, SK010-SK012).
 
 Functions receive the parsed frontmatter dict, the file path, and
 additional keyword arguments as needed.
@@ -13,13 +13,17 @@ Rule IDs and default severities:
     | SK007 | Skill body exceeds token error threshold (must split)     | error     |
     | SK008 | Skill directory name violates naming convention           | error     |
     | SK010 | Prose is hard-wrapped mid-sentence (opt-in: recommended)  | warning   |
+    | SK011 | Missing negative-exclusion clause (opt-in: recommended)   | info      |
+    | SK012 | Sibling positive-trigger overlap (opt-in: recommended)    | info      |
     +-------+-----------------------------------------------------------+-----------+
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from functools import lru_cache
+from itertools import combinations
 from typing import TYPE_CHECKING
 
 from skilllint.frontmatter_delimiters import frontmatter_boundary
@@ -28,6 +32,7 @@ from skilllint.rule_registry import rule_reference, skilllint_rule
 from skilllint.source_location import SourceLocation, source_digest
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from marko import Markdown
@@ -497,4 +502,267 @@ def check_sk010(content: str, path: Path, *, field: str | None = None) -> list[V
     return issues
 
 
-__all__ = ["check_sk004", "check_sk005", "check_sk006", "check_sk007", "check_sk008", "check_sk010"]
+# ---------------------------------------------------------------------------
+# SK011 / SK012 — Multi-skill negative-exclusion and sibling overlap
+# ---------------------------------------------------------------------------
+
+# Negative-exclusion clause indicators used by SK011/SK012.
+# Source: Lint opinion (opinion-catalog.json) — no upstream spec mandates
+# negative-trigger boundaries in skill descriptions.
+_NEGATIVE_EXCLUSION_PATTERNS = re.compile(
+    r"(?:"
+    r"\bdo\s+not\s+(?:use|trigger|invoke|run|call|apply|perform)\b"
+    r"|\bdon'?t\s+(?:use|trigger|invoke|run|call|apply|perform)\b"
+    r"|\bnever\s+(?:use|trigger|invoke)\b"
+    r"|\bavoid\s+(?:using|triggering|invoking|when)\b"
+    r"|\bnot\s+(?:intended\s+)?for\b"
+    r"|\bnot\s+meant\s+for\b"
+    r"|,\s*not\s+[a-z]"
+    r"|\binstead\s+of\b"
+    r"|\buse\s+[a-z0-9-]+\s+instead\b"
+    r"|\buse\s+their\s+own\s+workflows?\b"
+    r")",
+    re.IGNORECASE,
+)
+
+# Boilerplate stopwords stripped when computing positive-trigger Jaccard (SK012).
+# Source: Lint opinion (opinion-catalog.json).
+_DESCRIPTION_STOPWORDS: frozenset[str] = frozenset({
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "do",
+    "does",
+    "dont",
+    "for",
+    "from",
+    "if",
+    "in",
+    "into",
+    "is",
+    "it",
+    "not",
+    "of",
+    "on",
+    "only",
+    "or",
+    "skill",
+    "skills",
+    "that",
+    "the",
+    "this",
+    "to",
+    "use",
+    "used",
+    "using",
+    "when",
+    "with",
+    "you",
+    "your",
+})
+
+# Positive-trigger unigram Jaccard threshold after stripping negative clauses.
+# Source: Lint opinion (opinion-catalog.json) — 0.50 separates intentional
+# trigger collisions from disambiguated siblings in multi-skill bundles.
+_SIBLING_OVERLAP_THRESHOLD: float = 0.50
+# Minimum number of active model-invoked skills in a collection before
+# cross-skill disambiguation checks (SK011/SK012) apply.
+_MIN_COLLECTION_SKILLS = 2
+
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=[.;!\n])\s+")
+_TAIL_NEGATIVE_RE = re.compile(r"(?:,|;)\s*not\s+[^.;!\n]*", re.IGNORECASE)
+_UNIGRAM_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+@dataclass(frozen=True, slots=True)
+class SkillDescriptionProfile:
+    """Normalized skill metadata for cross-skill overlap checks (SK011/SK012)."""
+
+    name: str
+    path: Path
+    description: str
+    disable_model_invocation: bool = False
+
+
+def strip_negative_clauses(description: str) -> str:
+    """Return *description* with negative-exclusion clauses and tails removed."""
+    kept: list[str] = []
+    for clause in _CLAUSE_SPLIT_RE.split(description.strip()):
+        cleaned = _TAIL_NEGATIVE_RE.sub("", clause).strip()
+        if cleaned and not _NEGATIVE_EXCLUSION_PATTERNS.search(cleaned):
+            kept.append(cleaned)
+    return " ".join(kept)
+
+
+def positive_trigger_unigrams(description: str) -> frozenset[str]:
+    """Return stopword-filtered lowercase unigrams from positive trigger clauses."""
+    positive_text = strip_negative_clauses(description).lower()
+    return frozenset(
+        token
+        for token in _UNIGRAM_TOKEN_RE.findall(positive_text)
+        if token not in _DESCRIPTION_STOPWORDS and len(token) > 1
+    )
+
+
+def positive_trigger_jaccard(desc_a: str, desc_b: str) -> float:
+    """Compute Jaccard similarity over positive-trigger unigrams of two descriptions."""
+    tokens_a = positive_trigger_unigrams(desc_a)
+    tokens_b = positive_trigger_unigrams(desc_b)
+    union = tokens_a | tokens_b
+    return len(tokens_a & tokens_b) / len(union) if union else 0.0
+
+
+def _mentions_sibling(description: str, sibling_name: str) -> bool:
+    """Return True when *description* explicitly names *sibling_name*."""
+    if not sibling_name:
+        return False
+    pattern = rf"(?<![a-z0-9-]){re.escape(sibling_name)}(?![a-z0-9-])"
+    return re.search(pattern, description, re.IGNORECASE) is not None
+
+
+@skilllint_rule(
+    "SK011",
+    severity="info",
+    category="skill",
+    platforms=["agentskills"],
+    fixable=False,
+    default_enabled=False,
+    # No authority: opinion-catalog.json records this heuristic as a lint
+    # opinion with no upstream spec, so violations carry no vendor origin.
+)
+def check_sk011(frontmatter: dict[str, object], path: Path, *, sibling_count: int = 2) -> list[ValidationIssue]:
+    """## SK011 — Multi-skill description lacks negative-exclusion guidance
+
+    When two or more model-invoked skills share a plugin or ``skills/``
+    collection, each skill's ``description`` should state when **not** to
+    trigger it (for example, ``"Do not use for ..."`` or ``"Use X instead"``)
+    so the model routes cleanly between sibling skills.
+
+    **Default:** Off (`default_enabled=False`). Enable with ``--preset recommended``
+    or set ``"preset": "recommended"`` / ``"enable": ["SK011"]`` in ``.skilllint.json``.
+
+    **Source:** Lint opinion (no upstream spec).
+
+    **Fix:** Add a brief negative-exclusion clause naming adjacent out-of-scope
+    requests or which sibling skill handles them, or set
+    ``disable-model-invocation: true`` if the skill is user-only.
+
+    <!-- examples: SK011 -->
+    """
+    if sibling_count < _MIN_COLLECTION_SKILLS:
+        return []
+    if frontmatter.get("disable-model-invocation") is True:
+        return []
+    desc_val = frontmatter.get("description")
+    if not isinstance(desc_val, str) or not desc_val.strip():
+        return []
+    if _NEGATIVE_EXCLUSION_PATTERNS.search(desc_val) is not None:
+        return []
+    return [
+        ValidationIssue(
+            field="description",
+            severity="info",
+            message=(
+                "Skill in a multi-skill collection lacks a negative-exclusion clause (e.g., 'Do not use for ...')"
+            ),
+            code="SK011",
+            source_location=SourceLocation(path=path),
+            docs_url=rule_reference("SK011"),
+            suggestion=(
+                "Add explicit negative boundaries ('Do not use for ...' / 'Use <sibling> instead') "
+                "to prevent routing collisions across sibling skills"
+            ),
+        )
+    ]
+
+
+@skilllint_rule(
+    "SK012",
+    severity="info",
+    category="skill",
+    platforms=["agentskills"],
+    fixable=False,
+    default_enabled=False,
+    # No authority: opinion-catalog.json records this heuristic as a lint
+    # opinion with no upstream spec, so violations carry no vendor origin.
+)
+def check_sk012(
+    profiles: Sequence[SkillDescriptionProfile], *, threshold: float = _SIBLING_OVERLAP_THRESHOLD
+) -> dict[Path, list[ValidationIssue]]:
+    """## SK012 — Sibling skills share high positive-trigger overlap
+
+    Pairwise comparison across active model-invoked skills in a plugin or
+    ``skills/`` collection flags pairs whose positive-trigger descriptions
+    reach at least ``0.50`` unigram Jaccard similarity (after stripping
+    negative-exclusion clauses) without mutual disambiguation naming each
+    other.
+
+    **Default:** Off (`default_enabled=False`). Enable with ``--preset recommended``
+    or set ``"preset": "recommended"`` / ``"enable": ["SK012"]`` in ``.skilllint.json``.
+
+    **Source:** Lint opinion (no upstream spec).
+
+    **Fix:** Differentiate positive trigger terms between the sibling skills
+    and mutually reference which skill owns which case.
+
+    <!-- examples: SK012 -->
+    """
+    active = [profile for profile in profiles if not profile.disable_model_invocation and profile.description.strip()]
+    if len(active) < _MIN_COLLECTION_SKILLS:
+        return {}
+
+    tokens_by_path = {profile.path: positive_trigger_unigrams(profile.description) for profile in active}
+    issues_by_path: dict[Path, list[ValidationIssue]] = {}
+
+    for prof_a, prof_b in combinations(active, 2):
+        tokens_a = tokens_by_path[prof_a.path]
+        tokens_b = tokens_by_path[prof_b.path]
+        union = tokens_a | tokens_b
+        if not union:
+            continue
+        score = len(tokens_a & tokens_b) / len(union)
+        if score < threshold:
+            continue
+        if _mentions_sibling(prof_a.description, prof_b.name) and _mentions_sibling(prof_b.description, prof_a.name):
+            continue
+
+        for target, sibling in ((prof_a, prof_b), (prof_b, prof_a)):
+            issues_by_path.setdefault(target.path, []).append(
+                ValidationIssue(
+                    field="description",
+                    severity="info",
+                    message=(
+                        f"Skill '{target.name}' shares high positive-trigger overlap with sibling "
+                        f"'{sibling.name}' (Jaccard {score:.2f} >= {threshold:.2f}) without mutual disambiguation"
+                    ),
+                    code="SK012",
+                    source_location=SourceLocation(path=target.path),
+                    docs_url=rule_reference("SK012"),
+                    suggestion=(
+                        f"Differentiate positive trigger keywords from '{sibling.name}' and cross-reference "
+                        f"both skills explicitly to clarify routing boundaries"
+                    ),
+                )
+            )
+    return issues_by_path
+
+
+__all__ = [
+    "SkillDescriptionProfile",
+    "check_sk004",
+    "check_sk005",
+    "check_sk006",
+    "check_sk007",
+    "check_sk008",
+    "check_sk010",
+    "check_sk011",
+    "check_sk012",
+    "positive_trigger_jaccard",
+    "positive_trigger_unigrams",
+    "strip_negative_clauses",
+]
