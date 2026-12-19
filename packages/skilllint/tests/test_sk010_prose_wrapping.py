@@ -266,6 +266,41 @@ class TestMarkdownProseValidatorAndPresetCli:
         items = [json.loads(line) for line in rec_res.stdout.splitlines() if line.startswith("{")]
         assert sum(1 for item in items if item.get("code") == "SK010") == 1
 
+    def test_codex_plugin_with_root_skill_and_references_emits_sk010_once(self, tmp_path: Path) -> None:
+        plugin_dir = tmp_path / "codex-demo"
+        (plugin_dir / ".codex-plugin").mkdir(parents=True)
+        (plugin_dir / ".codex-plugin" / "plugin.json").write_text('{"name": "codex-demo"}')
+        (plugin_dir / "SKILL.md").write_text(
+            "---\nname: codex-demo\ndescription: Use when testing codex root skill plugins.\n---\n\n# Demo\n",
+            encoding="utf-8",
+        )
+        (plugin_dir / "references").mkdir()
+        (plugin_dir / "references" / "guide.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        unfiltered = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--output-format", "json-lines", str(plugin_dir)]
+        )
+        assert unfiltered.exit_code == 0, unfiltered.output
+        items = [json.loads(line) for line in unfiltered.stdout.splitlines() if line.startswith("{")]
+        assert sum(1 for item in items if item.get("code") == "SK010") == 1
+
+        codex_only = CliRunner().invoke(
+            app,
+            [
+                "check",
+                "--platform",
+                "codex",
+                "--preset",
+                "recommended",
+                "--output-format",
+                "json-lines",
+                str(plugin_dir),
+            ],
+        )
+        assert codex_only.exit_code == 0, codex_only.output
+        codex_items = [json.loads(line) for line in codex_only.stdout.splitlines() if line.startswith("{")]
+        assert sum(1 for item in codex_items if item.get("code") == "SK010") == 1
+
     def test_per_reference_skilllint_ignore_suppresses_only_matching_reference(self, tmp_path: Path) -> None:
         skill_dir = tmp_path / "skills" / "demo"
         refs_dir = skill_dir / "references"

@@ -22,7 +22,7 @@ from skilllint.policy import DEFAULT_THRESHOLDS, ValidationPolicy, is_rule_enabl
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.sk_series import check_sk004, check_sk005, check_sk010
 from skilllint.rules.tc_series import check_tc001
-from skilllint.scan_runtime import _glob_excluding
+from skilllint.scan_runtime import _glob_excluding, _layout_manifest_paths, is_plugin_layout_root
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD, count_tokens
 
 
@@ -288,7 +288,9 @@ class MarkdownProseValidator:
     def _plugin_root_for(path: Path) -> Path:
         if path.is_dir():
             return path
-        if path.parent.name.startswith(".") and path.parent.name.endswith("-plugin"):
+        if is_plugin_layout_root(path.parent):
+            return path.parent
+        if is_plugin_layout_root(path.parent.parent):
             return path.parent.parent
         return path.parent
 
@@ -318,9 +320,9 @@ class MarkdownProseValidator:
             plugin_root = self._plugin_root_for(path)
             if not self._is_canonical_plugin_target(path, plugin_root):
                 return []
-            # Skip plugin-root references only when root SKILL.md is an active
-            # Claude fallback target (which already checks plugin_root/references).
-            if self._root_skill_fallback_active(plugin_root):
+            # Skip plugin-root references when root SKILL.md is also validated as
+            # a skill target (which already checks plugin_root/references).
+            if self._root_skill_validated_separately(plugin_root):
                 return []
             return self._reference_targets(plugin_root)
         return []
@@ -328,27 +330,25 @@ class MarkdownProseValidator:
     def _is_canonical_plugin_target(self, path: Path, plugin_root: Path) -> bool:
         if not path.is_file():
             return True
-        if self.platform is None:
-            for overlay_dir in (".claude-plugin", ".codex-plugin"):
-                if (plugin_root / overlay_dir / "plugin.json").is_file():
-                    return path.parent.name == overlay_dir
-            return True
-        overlay_dir = ".claude-plugin" if self.platform == "claude-code" else f".{self.platform}-plugin"
-        if (plugin_root / overlay_dir / "plugin.json").is_file():
-            return path.parent.name == overlay_dir
+        # Query adapter-declared overlay manifests instead of hardcoding provider folders.
+        platforms = frozenset({"claude-code", "codex"}) if self.platform is None else frozenset({self.platform})
+        for manifest_rel in _layout_manifest_paths(platforms=platforms, overlay_only=True):
+            candidate = plugin_root / manifest_rel
+            if candidate.is_file():
+                return path == candidate
         return True
 
-    def _root_skill_fallback_active(self, plugin_root: Path) -> bool:
-        if self.platform not in {None, "claude-code"}:
-            return False
-        if not (plugin_root / ".claude-plugin" / "plugin.json").is_file():
-            return False
+    def _root_skill_validated_separately(self, plugin_root: Path) -> bool:
         if not (plugin_root / "SKILL.md").is_file():
             return False
-        if (plugin_root / "skills").is_dir():
+        if self.platform is not None and self.platform != "claude-code":
             return False
-        manifest = load_plugin_json(plugin_root)
-        return manifest is None or manifest.get("skills") is None
+        if (plugin_root / ".claude-plugin" / "plugin.json").is_file():
+            if (plugin_root / "skills").is_dir():
+                return False
+            manifest = load_plugin_json(plugin_root)
+            return manifest is None or manifest.get("skills") is None
+        return self.platform is None
 
     def validate(self, path: Path, policy: ValidationPolicy | None = None) -> ValidationResult:
         """Validate SKILL.md, references/*.md, or plugin-root references/*.md for SK010."""

@@ -19,10 +19,8 @@ Rule IDs and default severities:
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import TYPE_CHECKING
-
-import marko
-from marko.block import Paragraph
 
 from skilllint.frontmatter_delimiters import frontmatter_boundary
 from skilllint.models import ValidationIssue
@@ -31,6 +29,9 @@ from skilllint.source_location import SourceLocation, source_digest
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from marko import Markdown
+    from marko.block import Paragraph
 
 # ---------------------------------------------------------------------------
 # Spec sources
@@ -368,7 +369,15 @@ _SK010_FOLLOWING_START_RE = re.compile(_SK010_FOLLOWING_START_PATTERN)
 _SK010_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _SK010_NUMBERED_CODE_RE = re.compile(r"^\s*\d+\s+")
 _SK010_TRAILING_URL_RE = re.compile(r"https?://\S+$")
-_MARKO_GFM = marko.Markdown(extensions=["gfm"])
+
+
+@lru_cache(maxsize=1)
+def _marko_gfm_parser() -> tuple[Markdown, type[Paragraph]]:
+    """Lazily construct the GFM parser so importing rules pays no marko cost."""
+    import marko  # noqa: PLC0415
+    from marko.block import Paragraph as MarkoParagraph  # noqa: PLC0415
+
+    return marko.Markdown(extensions=["gfm"]), MarkoParagraph
 
 
 def _is_sk010_wrapped_pair(curr: str, nxt: str) -> bool:
@@ -478,11 +487,12 @@ def check_sk010(content: str, path: Path, *, field: str | None = None) -> list[V
         else normalized
     )
 
-    doc = _MARKO_GFM.parse(masked)
+    parser, paragraph_cls = _marko_gfm_parser()
+    doc = parser.parse(masked)
     issue_field = field if field is not None else path.name
     issues: list[ValidationIssue] = []
     for child in doc.children:
-        if isinstance(child, Paragraph):
+        if isinstance(child, paragraph_cls):
             issues.extend(_sk010_paragraph_issues(child, normalized, path, issue_field, digest))
     return issues
 
