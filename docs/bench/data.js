@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796813275577,
+  "lastUpdate": 1797696786306,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -797,6 +797,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 34.334,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "82a45f5e529ffda98209de165eee6d0e00388995",
+          "message": "Merge pull request #391 from bitflight-devops/fix/claude-command-directory-profile\n\nfix: discover Claude command-directory capabilities",
+          "timestamp": "2026-12-09T10:40:55Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/82a45f5e529ffda98209de165eee6d0e00388995"
+        },
+        "date": 1797696785627,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 18683.316,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 18900.819,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 19192.156,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 52.961,
             "unit": "files/s"
           }
         ]
