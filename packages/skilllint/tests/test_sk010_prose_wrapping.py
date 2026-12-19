@@ -413,3 +413,24 @@ class TestMarkdownProseValidatorAndPresetCli:
             )
             items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
             assert [item["field"] for item in items if item.get("code") == "SK010"] == ["references/arch.md"]
+
+    def test_sk010_remapped_to_info_coalesces_across_root_skill_and_plugin(self, tmp_path: Path) -> None:
+        plugin_dir = tmp_path / "demo"
+        (plugin_dir / ".codex-plugin").mkdir(parents=True)
+        (plugin_dir / ".codex-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        (plugin_dir / ".skilllint.json").write_text(
+            json.dumps({"preset": "recommended", "severity": {"SK010": "info"}})
+        )
+        (plugin_dir / "SKILL.md").write_text(
+            "---\nname: demo\ndescription: Use when testing info severity coalescing.\n---\n\n# Demo\n",
+            encoding="utf-8",
+        )
+        (plugin_dir / "references").mkdir()
+        (plugin_dir / "references" / "arch.md").write_text(_wrapped_paragraph(), encoding="utf-8")
+
+        res = CliRunner().invoke(app, ["check", "--verbose", "--output-format", "json-lines", str(plugin_dir)])
+        assert res.exit_code == 0, res.output
+        items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+        assert [(item["severity"], item["field"]) for item in items if item.get("code") == "SK010"] == [
+            ("info", "references/arch.md")
+        ]

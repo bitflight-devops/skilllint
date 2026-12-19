@@ -1346,7 +1346,7 @@ def _claimed_sk010_identities(results: FileResults) -> set[tuple[str, int | None
         if _ignore_path(file_path).suffix.lower() != ".md":
             continue
         for _name, result in groups:
-            for issue in result.warnings:
+            for issue in (*result.errors, *result.warnings, *result.info):
                 if (ident := _sk010_identity(issue)) is not None:
                     claimed.add(ident)
     return claimed
@@ -1369,6 +1369,21 @@ def _keep_sk010_issue(
     return True
 
 
+def _filter_sk010_bucket(
+    bucket: list[ValidationIssue],
+    *,
+    is_markdown_entry: bool,
+    claimed: set[tuple[str, int | None, int | None]],
+    seen: set[tuple[str, int | None, int | None]],
+) -> tuple[list[ValidationIssue], bool]:
+    filtered = [
+        issue
+        for issue in bucket
+        if _keep_sk010_issue(issue, is_markdown_entry=is_markdown_entry, claimed=claimed, seen=seen)
+    ]
+    return filtered, len(filtered) != len(bucket)
+
+
 def _coalesce_sk010_issues(results: FileResults) -> None:
     """Keep one SK010 finding per source span across overlapping skill/plugin targets."""
     claimed = _claimed_sk010_identities(results)
@@ -1376,14 +1391,22 @@ def _coalesce_sk010_issues(results: FileResults) -> None:
     for file_path, groups in results.items():
         is_markdown_entry = _ignore_path(file_path).suffix.lower() == ".md"
         for index, (name, result) in enumerate(groups):
-            warnings = [
-                issue
-                for issue in result.warnings
-                if _keep_sk010_issue(issue, is_markdown_entry=is_markdown_entry, claimed=claimed, seen=seen)
-            ]
-            if len(warnings) == len(result.warnings):
-                continue
-            groups[index] = (name, result.model_copy(update={"warnings": warnings}))
+            errors, err_changed = _filter_sk010_bucket(
+                result.errors, is_markdown_entry=is_markdown_entry, claimed=claimed, seen=seen
+            )
+            warnings, warn_changed = _filter_sk010_bucket(
+                result.warnings, is_markdown_entry=is_markdown_entry, claimed=claimed, seen=seen
+            )
+            info, info_changed = _filter_sk010_bucket(
+                result.info, is_markdown_entry=is_markdown_entry, claimed=claimed, seen=seen
+            )
+            if err_changed or warn_changed or info_changed:
+                groups[index] = (
+                    name,
+                    result.model_copy(
+                        update={"passed": not errors, "errors": errors, "warnings": warnings, "info": info}
+                    ),
+                )
 
 
 def _coalesce_command_map_names(results: FileResults) -> None:
