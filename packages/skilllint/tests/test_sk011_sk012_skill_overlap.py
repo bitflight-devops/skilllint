@@ -279,6 +279,35 @@ class TestSk011AndSk012CliIntegration:
             assert rule_res.exit_code == 0
             assert "opt-in (--preset recommended)" in rule_res.stdout
 
+    def test_default_preset_short_circuits_before_collecting_skill_collections(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import skilllint.scan_runtime as scan_runtime
+
+        skills_dir = tmp_path / "skills"
+        _write_skill(skills_dir / "alpha", name="alpha", description="Use when formatting SQL queries.")
+        _write_skill(skills_dir / "beta", name="beta", description="Use when formatting SQL queries.")
+
+        def _unexpected_collect(_results: object) -> dict[str, list[object]]:
+            raise AssertionError("_collect_skill_collections must not run under preset='default'")
+
+        monkeypatch.setattr(scan_runtime, "_collect_skill_collections", _unexpected_collect)
+        res = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(skills_dir)])
+        assert res.exit_code == 0, res.output
+
+    def test_single_skill_local_opt_in_still_sees_non_opted_in_sibling(self, tmp_path: Path) -> None:
+        skills_dir = tmp_path / "skills"
+        _write_skill(skills_dir / "alpha", name="alpha", description="Use when formatting SQL queries.")
+        _write_skill(skills_dir / "beta", name="beta", description="Use when formatting SQL queries.")
+        (skills_dir / "alpha" / ".skilllint.json").write_text(json.dumps({"enable": ["SK011", "SK012"]}))
+
+        res = CliRunner().invoke(app, ["check", "--verbose", "--output-format", "json-lines", str(skills_dir)])
+        assert res.exit_code == 0, res.output
+        items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+        assert sorted(
+            (Path(item["path"]).parent.name, item["code"]) for item in items if item.get("code") in {"SK011", "SK012"}
+        ) == [("alpha", "SK011"), ("alpha", "SK012")]
+
     def test_import_skilllint_rules_remains_lightweight(self) -> None:
         proc = subprocess.run(
             [

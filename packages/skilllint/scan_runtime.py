@@ -1577,6 +1577,20 @@ def _apply_collection_cross_skill_results(
         ))
 
 
+def _any_cross_skill_rule_enabled(
+    results: FileResults, *, preset: PresetName | None, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]]
+) -> bool:
+    for result_key in results:
+        skill_md_path = _ignore_path(result_key)
+        if skill_md_path.name != "SKILL.md" or not skill_md_path.is_file() or skill_md_path.is_symlink():
+            continue
+        target_policy, _ = _resolve_policy(skill_md_path, policy_cache)
+        effective_policy = merge_cli_preset(target_policy, preset)
+        if is_rule_enabled("SK011", effective_policy) or is_rule_enabled("SK012", effective_policy):
+            return True
+    return False
+
+
 def _evaluate_cross_skill_checks(
     results: FileResults,
     *,
@@ -1593,12 +1607,15 @@ def _evaluate_cross_skill_checks(
             if "SK" not in series and ALL_RULE_SERIES not in series:
                 return
 
-    from .rules.sk_series import _MIN_COLLECTION_SKILLS  # noqa: PLC0415
-
-    collections = _collect_skill_collections(results)
     active_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = (
         policy_cache if policy_cache is not None else {}
     )
+    if not _any_cross_skill_rule_enabled(results, preset=preset, policy_cache=active_policy_cache):
+        return
+
+    from .rules.sk_series import _MIN_COLLECTION_SKILLS  # noqa: PLC0415
+
+    collections = _collect_skill_collections(results)
     ignore_cache: dict[str, tuple[dict[str, list[str]], Path | None]] = {}
 
     for items in collections.values():
