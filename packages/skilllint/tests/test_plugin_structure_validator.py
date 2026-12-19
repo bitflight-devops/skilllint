@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from pytest_mock import MockerFixture
+
+from pathlib import Path
 
 from skilllint.plugin_validator import (
     PL006,
@@ -878,3 +878,77 @@ class TestFindMarketplaceDir:
     def test_returns_none_when_absent(self, tmp_path: Path) -> None:
         """No marketplace.json anywhere up-tree returns None, matching find_plugin_dir's contract."""
         assert find_marketplace_dir(tmp_path) is None
+
+
+class TestClaudeManifestScoping:
+    """PluginStructureValidator must exclude foreign provider manifests and isolate standalone ones."""
+
+    @pytest.mark.parametrize("manifest_rel", [".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"])
+    def test_foreign_provider_manifest_emits_no_claude_findings(
+        self, mocker: MockerFixture, tmp_path: Path, manifest_rel: str
+    ) -> None:
+        mocker.patch("shutil.which", return_value=None)
+        manifest = tmp_path / manifest_rel
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text('{"name": "codex-demo", "mcpServers": "./.mcp.json"}')
+
+        result = PluginStructureValidator().validate(manifest)
+
+        assert result.passed is True
+        assert result.errors == []
+        assert result.warnings == []
+        assert result.info == []
+
+    def test_codex_manifest_nested_under_claude_root_does_not_leak_claude_findings(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        mocker.patch("shutil.which", return_value=None)
+        claude_dir = tmp_path / ".claude-plugin"
+        claude_dir.mkdir()
+        (claude_dir / "plugin.json").write_text('{"name": "outer-claude", "skills": "./missing-skills"}')
+
+        codex_manifest = tmp_path / "sub" / ".codex-plugin" / "plugin.json"
+        codex_manifest.parent.mkdir(parents=True)
+        codex_manifest.write_text('{"name": "inner-codex", "mcpServers": "./.mcp.json"}')
+
+        result = PluginStructureValidator().validate(codex_manifest)
+
+        assert result.passed is True
+        assert result.errors == []
+        assert result.warnings == []
+        assert result.info == []
+
+    def test_standalone_manifest_nested_under_claude_root_does_not_run_outer_plugin_cli(
+        self, mocker: MockerFixture, tmp_path: Path
+    ) -> None:
+        mocker.patch("shutil.which", return_value=None)
+        claude_dir = tmp_path / ".claude-plugin"
+        claude_dir.mkdir()
+        (claude_dir / "plugin.json").write_text('{"name": "outer-claude", "skills": "./missing-skills"}')
+
+        standalone = tmp_path / "sub" / "plugin.json"
+        standalone.parent.mkdir(parents=True)
+        standalone.write_text('{"name": "standalone"}')
+
+        result = PluginStructureValidator().validate(standalone)
+
+        assert result.passed is True
+        assert result.errors == []
+        assert result.warnings == []
+        assert result.info == []
+
+    def test_bare_relative_foreign_manifest_from_metadata_cwd_emits_no_claude_findings(
+        self, mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        mocker.patch("shutil.which", return_value=None)
+        codex_dir = tmp_path / ".codex-plugin"
+        codex_dir.mkdir()
+        (codex_dir / "plugin.json").write_text('{"name": "codex-demo", "mcpServers": "./.mcp.json"}')
+
+        monkeypatch.chdir(codex_dir)
+        result = PluginStructureValidator().validate(Path("plugin.json"))
+
+        assert result.passed is True
+        assert result.errors == []
+        assert result.warnings == []
+        assert result.info == []

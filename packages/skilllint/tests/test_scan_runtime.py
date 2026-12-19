@@ -1345,3 +1345,52 @@ class TestConstantsExport:
         assert any("hooks.json" in p for p in patterns), f"Missing hooks.json pattern in {patterns}"
         # Should include CLAUDE.md
         assert any("CLAUDE.md" in p for p in patterns), f"Missing CLAUDE.md pattern in {patterns}"
+
+
+class TestPluginLayoutDiscovery:
+    """Tests for adapter-declared plugin layout discovery and normalization."""
+
+    def test_bare_scan_with_portable_root_plugin_json_still_discovers_nested_skills(self, tmp_path: Path) -> None:
+        """A root portable plugin.json stays ScanContext.BARE so nested skills are still discovered."""
+        from skilllint.file_types import ScanContext
+        from skilllint.scan_runtime import _discover_validatable_paths, _ignore_path, detect_scan_context
+
+        (tmp_path / "plugin.json").write_text('{"name": "portable"}')
+        (tmp_path / "SKILL.md").write_text("---\nname: root-skill\ndescription: Use when testing.\n---\n")
+        nested_skill = tmp_path / "nested" / "skills" / "child" / "SKILL.md"
+        nested_skill.parent.mkdir(parents=True)
+        nested_skill.write_text("---\nname: child\ndescription: Use when testing.\n---\n")
+
+        assert detect_scan_context(tmp_path) == ScanContext.BARE
+        assert _ignore_path(tmp_path) == tmp_path / "SKILL.md"
+        discovered = _discover_validatable_paths(tmp_path)
+        assert nested_skill.parent in discovered
+
+    def test_normalize_skill_folder_maps_codex_dir_with_root_skill_md_to_skill_file(self, tmp_path: Path) -> None:
+        """Manifest-targeted Codex plugin roots with root SKILL.md stay validatable via SKILL.md."""
+        from skilllint.plugin_validator import _normalize_skill_folder
+        from skilllint.scan_runtime import _discover_validatable_paths
+
+        (tmp_path / ".codex-plugin").mkdir()
+        (tmp_path / ".codex-plugin" / "plugin.json").write_text('{"name": "codex-demo"}')
+        root_skill = tmp_path / "SKILL.md"
+        root_skill.write_text("---\nname: codex-demo\ndescription: Use when testing.\n---\n")
+        nested_skill = tmp_path / "skills" / "child" / "SKILL.md"
+        nested_skill.parent.mkdir(parents=True)
+        nested_skill.write_text("---\nname: child\ndescription: Use when testing.\n---\n")
+
+        assert _normalize_skill_folder(tmp_path) == root_skill
+        assert nested_skill.parent in _discover_validatable_paths(tmp_path)
+
+    def test_is_plugin_layout_root_excludes_provider_metadata_directories(self, tmp_path: Path) -> None:
+        """A .*-plugin directory holding plugin.json is not itself a portable plugin root."""
+        from skilllint.scan_runtime import is_plugin_layout_root
+
+        for metadata_dir in (".claude-plugin", ".codex-plugin", ".cursor-plugin"):
+            meta = tmp_path / metadata_dir
+            meta.mkdir()
+            (meta / "plugin.json").write_text('{"name": "demo"}')
+            assert is_plugin_layout_root(tmp_path)
+            assert not is_plugin_layout_root(meta)
+            (meta / "plugin.json").unlink()
+            meta.rmdir()

@@ -115,6 +115,7 @@ from skilllint.scan_runtime import (
     collect_validation_results,
     find_marketplace_dir,  # noqa: F401 - compatibility re-export
     find_plugin_dir,  # noqa: F401 - compatibility re-export
+    is_plugin_layout_root,
     report_results,
     run_validation_loop,
 )
@@ -693,7 +694,7 @@ def _normalize_skill_folder(path: Path) -> Path:
     Returns:
         The direct skill file for a skill folder, otherwise the original path.
     """
-    if (path / ".claude-plugin" / "plugin.json").is_file():
+    if is_plugin_layout_root(path, validation_target="root"):
         return path
     skill_file = path / "SKILL.md"
     return skill_file if _is_skill_folder(path) else path

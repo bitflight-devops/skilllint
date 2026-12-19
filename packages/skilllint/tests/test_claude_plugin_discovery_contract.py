@@ -231,3 +231,18 @@ def test_unfiltered_native_discovery_preserves_foreign_plugin_ownership(tmp_path
     findings = [json.loads(line) for line in result.stdout.splitlines()]
     assert any(item["code"] == "CU002" and "selected.mdc" in item["path"] for item in findings), result.output
     assert not any(item["code"] == "CU002" and "review.mdc" in item["path"] for item in findings), result.output
+
+
+def test_unfiltered_codex_plugin_scan_emits_no_claude_pl005(tmp_path: Path) -> None:
+    _write(tmp_path, ".codex-plugin/plugin.json", json.dumps({"name": "codex-demo", "mcpServers": "./.mcp.json"}))
+    _write(
+        tmp_path,
+        "skills/demo/SKILL.md",
+        "---\nname: demo\ndescription: Use when testing codex plugin scans.\n---\n# Demo\n",
+    )
+
+    result = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    findings = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+    assert not any(str(item.get("code", "")).startswith("PL") for item in findings), findings

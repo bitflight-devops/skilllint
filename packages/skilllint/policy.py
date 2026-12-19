@@ -8,6 +8,7 @@ compatibility while #283 decomposes the central validator.
 
 from __future__ import annotations
 
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -355,7 +356,8 @@ def _filter_result_by_ignore(
     Suppressed issues are dropped entirely (not downgraded to info).
     The passed flag is recomputed from the remaining errors.
     A canonical command-map name uses the manifest's config and source path;
-    other findings keep the checked path's existing suppression behavior.
+    issues with a ``source_location`` pointing to a different path resolve
+    against that source path's config; other findings use ``file_path``.
 
     Args:
         result: Original validation result.
@@ -366,8 +368,18 @@ def _filter_result_by_ignore(
     Returns:
         Filtered ValidationResult (same object if nothing was suppressed).
     """
+    normalized_file = os.path.normpath(file_path.absolute())
+
+    def has_distinct_source(issue: ValidationIssue) -> bool:
+        return (
+            issue.source_location is not None
+            and os.path.normpath(issue.source_location.path.absolute()) != normalized_file
+        )
+
     issues = (*result.errors, *result.warnings, *result.info)
-    if not ignore_config and not any(command_map_name_identity(issue) is not None for issue in issues):
+    if not ignore_config and not any(
+        command_map_name_identity(issue) is not None or has_distinct_source(issue) for issue in issues
+    ):
         return result
 
     source_cache: dict[str, tuple[IgnoreConfig, Path | None]] = {}
@@ -379,6 +391,11 @@ def _filter_result_by_ignore(
             source_ignore, source_root = _resolve_ignore_config(source, source_cache)
             return source_root is None or not _is_suppressed(
                 source_ignore, source, source_root, str(issue.code), follow_file_symlinks=False
+            )
+        if has_distinct_source(issue) and issue.source_location is not None:
+            source_ignore, source_root = _resolve_ignore_config(issue.source_location.path, source_cache)
+            return source_root is None or not _is_suppressed(
+                source_ignore, issue.source_location.path, source_root, str(issue.code)
             )
         return config_root is None or not _is_suppressed(ignore_config, file_path, config_root, str(issue.code))
 
