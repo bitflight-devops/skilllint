@@ -563,8 +563,12 @@ def _discover_validatable_paths(directory: Path) -> list[Path]:
             if not _is_within_excluded_dir(path.relative_to(directory))
         ]
 
-    if _is_skill_folder(directory) and not is_plugin_layout_root(directory):
-        return [directory]
+    if _is_skill_folder(directory):
+        return (
+            sorted({directory / "SKILL.md", *_discover_bare_paths(directory)})
+            if is_plugin_layout_root(directory)
+            else [directory]
+        )
 
     if FileType.is_command_directory(directory):
         return sorted(

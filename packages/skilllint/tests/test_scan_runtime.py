@@ -1364,6 +1364,7 @@ class TestPluginLayoutDiscovery:
         assert detect_scan_context(tmp_path) == ScanContext.BARE
         assert _ignore_path(tmp_path) == tmp_path / "SKILL.md"
         discovered = _discover_validatable_paths(tmp_path)
+        assert tmp_path / "SKILL.md" in discovered
         assert nested_skill.parent in discovered
 
     def test_normalize_skill_folder_maps_codex_dir_with_root_skill_md_to_skill_file(self, tmp_path: Path) -> None:
@@ -1380,7 +1381,37 @@ class TestPluginLayoutDiscovery:
         nested_skill.write_text("---\nname: child\ndescription: Use when testing.\n---\n")
 
         assert _normalize_skill_folder(tmp_path) == root_skill
-        assert nested_skill.parent in _discover_validatable_paths(tmp_path)
+        discovered = _discover_validatable_paths(tmp_path)
+        assert root_skill in discovered
+        assert nested_skill.parent in discovered
+
+    @pytest.mark.parametrize("manifest_rel", ["plugin.json", ".codex-plugin/plugin.json"])
+    def test_check_validates_root_skill_and_nested_skills_for_manifest_targeted_plugins(
+        self, tmp_path: Path, manifest_rel: str
+    ) -> None:
+        """Checking a manifest-targeted plugin root with root SKILL.md fires root skill diagnostics too."""
+        import json
+
+        from typer.testing import CliRunner
+
+        from skilllint.plugin_validator import app
+
+        plugin_dir = tmp_path / "demo-plugin"
+        manifest_path = plugin_dir / manifest_rel
+        manifest_path.parent.mkdir(parents=True)
+        manifest_path.write_text('{"name": "demo-plugin"}')
+        root_skill = plugin_dir / "SKILL.md"
+        root_skill.write_text("---\nname: wrong-root-name\ndescription: Use when testing.\n---\n")
+        nested_skill = plugin_dir / "skills" / "child" / "SKILL.md"
+        nested_skill.parent.mkdir(parents=True)
+        nested_skill.write_text("---\nname: wrong-child-name\ndescription: Use when testing.\n---\n")
+
+        res = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(plugin_dir)])
+        assert res.exit_code == 1
+        items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
+        fm010_paths = {item["path"] for item in items if item.get("code") == "FM010"}
+        assert str(root_skill) in fm010_paths
+        assert str(nested_skill) in fm010_paths
 
     def test_is_plugin_layout_root_excludes_provider_metadata_directories(self, tmp_path: Path) -> None:
         """A .*-plugin directory holding plugin.json is not itself a portable plugin root."""
