@@ -40,13 +40,16 @@ def _isolate_rule_registry() -> Iterator[None]:
     """
     import skilllint.rules  # noqa: F401 — ensure all canonical rule modules load before snapshot
     from skilllint.rule_registry import RULE_REGISTRY
+    from skilllint.scan_runtime import clear_declared_plugin_layouts_cache
 
+    clear_declared_plugin_layouts_cache()
     baseline = dict(RULE_REGISTRY)
     try:
         yield
     finally:
         RULE_REGISTRY.clear()
         RULE_REGISTRY.update(baseline)
+        clear_declared_plugin_layouts_cache()
 
 
 _ANSI_ESCAPE = re.compile(rb"\x1b\[[0-9;]*[mGKHFJA-Z]")

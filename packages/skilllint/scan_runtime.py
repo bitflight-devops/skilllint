@@ -19,7 +19,7 @@ import typer
 from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
-from .adapters import PlatformAdapter, PlatformPluginDiscovery, PluginLayout, matches_file
+from .adapters import PlatformAdapter, PluginLayout, matches_file
 from .boundary.component_references import (
     CommandReference,
     ComponentKind,
@@ -30,6 +30,18 @@ from .boundary.component_references import (
 from .claude_command_context import plugin_command_context, plugin_command_subtree_paths, registered_plugin_skill
 from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
+from .plugin_layouts import (
+    _adapter_plugin_layouts,
+    _is_bare_plugin_manifest,
+    _is_overlay_metadata_dir,
+    _layout_manifest_paths,
+    clear_declared_plugin_layouts_cache,  # noqa: F401
+    find_link_scope_plugin_dir,  # noqa: F401
+    find_marketplace_dir,  # noqa: F401
+    find_plugin_dir,
+    is_plugin_layout_root,
+    resolve_claude_manifest_targets,  # noqa: F401
+)
 from .plugin_manifest import _load_plugin_json
 from .reporting import CIReporter, ConsoleReporter, FileResults, Reporter
 
@@ -83,33 +95,6 @@ PLUGIN_FILTER_TYPE_MAP: dict[str, str] = {
 # ---------------------------------------------------------------------------
 # Plugin root anchors
 # ---------------------------------------------------------------------------
-
-
-def _find_anchor_dir(path: Path, marker_relpath: str) -> Path | None:
-    """Walk upward from path looking for a marker relative to a root.
-
-    Args:
-        path: File or directory from which to start the ancestry walk.
-        marker_relpath: Marker path relative to a candidate root.
-
-    Returns:
-        The nearest directory containing the marker, or None.
-    """
-    search_path = path.parent if path.is_file() else path
-    for parent in [search_path, *search_path.parents]:
-        if (parent / marker_relpath).exists():
-            return parent
-    return None
-
-
-def find_plugin_dir(path: Path) -> Path | None:
-    """Return the nearest Claude plugin root containing plugin.json."""
-    return _find_anchor_dir(path, ".claude-plugin/plugin.json")
-
-
-def find_marketplace_dir(path: Path) -> Path | None:
-    """Return the nearest marketplace root containing marketplace.json."""
-    return _find_anchor_dir(path, ".claude-plugin/marketplace.json")
 
 
 # ---------------------------------------------------------------------------
@@ -378,13 +363,6 @@ def _discover_bare_paths(directory: Path) -> list[Path]:
 # ---------------------------------------------------------------------------
 
 
-def _adapter_plugin_layouts(adapter: PlatformAdapter) -> tuple[PluginLayout, ...]:
-    """Return optional plugin layouts without extending PlatformAdapter."""
-    if isinstance(adapter, PlatformPluginDiscovery):
-        return adapter.plugin_layouts()
-    return ()
-
-
 def _plugin_layout_matches(directory: Path, adapter: PlatformAdapter) -> list[tuple[Path, Path, PluginLayout]]:
     """Return (root, manifest, layout) triples owned by one adapter."""
     matches: list[tuple[Path, Path, PluginLayout]] = []
@@ -399,10 +377,8 @@ def _plugin_layout_matches(directory: Path, adapter: PlatformAdapter) -> list[tu
             # provider overlay such as .claude-plugin/plugin.json or
             # .cursor-plugin/plugin.json is not another portable plugin rooted
             # inside that hidden metadata directory.
-            if (
-                marker_parts == ("plugin.json",)
-                and manifest.parent.name.startswith(".")
-                and manifest.parent.name.endswith("-plugin")
+            if _is_bare_plugin_manifest(layout.manifest_path) and _is_overlay_metadata_dir(
+                manifest.parent.name, _layout_manifest_paths()
             ):
                 continue
             root = manifest
@@ -485,7 +461,11 @@ def _discover_validatable_paths(directory: Path) -> list[Path]:
         ]
 
     if _is_skill_folder(directory):
-        return [directory]
+        return (
+            sorted({directory / "SKILL.md", *_discover_bare_paths(directory)})
+            if is_plugin_layout_root(directory)
+            else [directory]
+        )
 
     if FileType.is_command_directory(directory):
         return sorted(
@@ -1051,7 +1031,7 @@ def _ignore_path(path: Path) -> Path:
     skill_file = path / "SKILL.md"
     return (
         skill_file
-        if path.is_dir() and skill_file.is_file() and FileType.detect_file_type(path) != FileType.PLUGIN
+        if path.is_dir() and skill_file.is_file() and not is_plugin_layout_root(path, validation_target="root")
         else path
     )
 

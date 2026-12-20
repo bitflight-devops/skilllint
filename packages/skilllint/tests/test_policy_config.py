@@ -272,3 +272,46 @@ def test_nested_claude_platform_path_reuses_policy_cache(tmp_path: Path) -> None
     with contextlib.redirect_stderr(second_buf):
         validate_file(second, ADAPTERS, "claude_code", policy_cache=cache)
     assert marker not in second_buf.getvalue()
+
+
+def test_filter_result_by_ignore_resolves_source_location_path(tmp_path: Path) -> None:
+    from skilllint.models import ValidationIssue, ValidationResult
+    from skilllint.policy import _filter_result_by_ignore
+    from skilllint.source_location import SourceLocation
+
+    entry_skill = tmp_path / "SKILL.md"
+    entry_skill.write_text("---\nname: demo\ndescription: Use when testing.\n---\n")
+    ref_dir = tmp_path / "references"
+    ref_dir.mkdir()
+    suppressed_ref = ref_dir / "suppressed.md"
+    kept_ref = ref_dir / "kept.md"
+    suppressed_ref.write_text("suppressed\n")
+    kept_ref.write_text("kept\n")
+    (ref_dir / ".skilllint.json").write_text(json.dumps({"ignore": {"suppressed.md": ["LK004"]}}))
+
+    result = ValidationResult(
+        passed=True,
+        errors=[],
+        warnings=[],
+        info=[
+            ValidationIssue(
+                field="references/suppressed.md",
+                severity="info",
+                message="suppressed",
+                code="LK004",
+                source_location=SourceLocation(path=suppressed_ref),
+            ),
+            ValidationIssue(
+                field="references/kept.md",
+                severity="info",
+                message="kept",
+                code="LK004",
+                source_location=SourceLocation(path=kept_ref),
+            ),
+        ],
+    )
+
+    # Outer entry path has empty ignore_config; child .skilllint.json must still apply.
+    filtered = _filter_result_by_ignore(result, entry_skill, None, {})
+
+    assert [issue.source_location.path for issue in filtered.info if issue.source_location] == [kept_ref]
