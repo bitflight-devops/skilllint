@@ -249,7 +249,7 @@ def _load_policy(config_path: Path) -> tuple[ValidationPolicy, list[str]]:
         _load_ignore_dict(config_path),
         preset=preset,
         enable=enable,
-        explicit_preset=preset if has_preset and raw_preset in _VALID_PRESETS else None,
+        explicit_preset=preset if has_preset and isinstance(raw_preset, str) and raw_preset in _VALID_PRESETS else None,
     ), diagnostics
 
 

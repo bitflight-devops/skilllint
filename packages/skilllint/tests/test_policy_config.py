@@ -344,6 +344,13 @@ def test_invalid_child_preset_does_not_mark_explicit_preset(tmp_path: Path) -> N
     assert policy.explicit_preset is None
     assert diagnostics
 
+    for bad_payload in ('{"preset": ["recommended"]}', '{"preset": {}}'):
+        cfg.write_text(bad_payload)
+        bad_policy, bad_diagnostics = _load_policy(cfg)
+        assert bad_policy.preset == "default"
+        assert bad_policy.explicit_preset is None
+        assert bad_diagnostics
+
     default_only = ValidationPolicy(DEFAULT_THRESHOLDS, {}, {}, preset="default")
     assert is_rule_enabled("SK010", default_only) is False
     assert is_rule_enabled("SK010", merge_cli_preset(default_only, "recommended")) is True
