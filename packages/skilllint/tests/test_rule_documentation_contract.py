@@ -15,9 +15,8 @@ _ALL_RULES: list[tuple[str, RuleEntry]] = sorted(RULE_REGISTRY.items())
 @pytest.mark.parametrize(("code", "entry"), _ALL_RULES, ids=[code for code, _ in _ALL_RULES])
 def test_registered_rule_docstring_conforms_to_ruff_contract(code: str, entry: RuleEntry) -> None:
     violations = validate_rule_doc(entry)
-    assert violations == [], (
-        f"Rule {code} documentation contract failed:\n"
-        + "\n".join(f"  - [{v.check}] {v.message}" for v in violations)
+    assert violations == [], f"Rule {code} documentation contract failed:\n" + "\n".join(
+        f"  - [{v.check}] {v.message}" for v in violations
     )
 
 

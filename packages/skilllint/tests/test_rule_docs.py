@@ -5,12 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from skilllint.fixture_loader import FIXTURES_ROOT, FixtureCase
-from skilllint.rule_docs import (
-    OPENAI_CODEX_SECURITY_COMPAT_URL,
-    parse_rule_doc,
-    render_rule_doc,
-    validate_rule_doc,
-)
+from skilllint.rule_docs import OPENAI_CODEX_SECURITY_COMPAT_URL, parse_rule_doc, render_rule_doc, validate_rule_doc
 from skilllint.rule_registry import ClientLoadBehavior, RuleAuthority, RuleCategory, RuleEntry
 
 

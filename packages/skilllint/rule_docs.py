@@ -203,17 +203,13 @@ def _check_structure(
     if parsed.code != entry.id or not parsed.title:
         violations.append(
             RuleDocViolation(
-                entry.id,
-                "title-heading",
-                f"Line 1 must match '## {entry.id} — <Title>' (found {parsed.heading!r})",
+                entry.id, "title-heading", f"Line 1 must match '## {entry.id} — <Title>' (found {parsed.heading!r})"
             )
         )
     elif parsed.title.endswith("."):
         violations.append(
             RuleDocViolation(
-                entry.id,
-                "title-period",
-                f"Line 1 title must not end with a trailing period: {parsed.title!r}",
+                entry.id, "title-period", f"Line 1 title must not end with a trailing period: {parsed.title!r}"
             )
         )
 
@@ -253,9 +249,11 @@ def _check_structure(
             )
         )
 
-    for opt in _OPTIONAL_SECTION_ORDER:
-        if opt in parsed.sections and not parsed.sections[opt].strip():
-            violations.append(RuleDocViolation(entry.id, "empty-section", f"Section '## {opt}' must not be empty"))
+    violations.extend(
+        RuleDocViolation(entry.id, "empty-section", f"Section '## {opt}' must not be empty")
+        for opt in _OPTIONAL_SECTION_ORDER
+        if opt in parsed.sections and not parsed.sections[opt].strip()
+    )
     return violations
 
 

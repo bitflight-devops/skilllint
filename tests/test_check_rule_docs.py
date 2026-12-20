@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
-
 from scripts.check_rule_docs import check_rules, main
+
 from skilllint.rule_registry import RuleEntry
 
 REPO_ROOT = Path(__file__).parent.parent

@@ -27,9 +27,7 @@ from skilllint.rule_registry import RULE_REGISTRY, RuleEntry
 
 
 def check_rules(
-    registry: dict[str, RuleEntry] | None = None,
-    *,
-    rule_filter: str | None = None,
+    registry: dict[str, RuleEntry] | None = None, *, rule_filter: str | None = None
 ) -> list[RuleDocViolation]:
     """Return all rule documentation contract violations across *registry*."""
     target_registry = RULE_REGISTRY if registry is None else registry
