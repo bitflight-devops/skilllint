@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797728388970,
+  "lastUpdate": 1797729484362,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -923,6 +923,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 61.025,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "ee0758718e9c20c9a691d75b326ab43d7d38054a",
+          "message": "Merge pull request #404 from bitflight-devops/feat/sk011-sk012-skill-overlap-396\n\nfeat(rules): add opt-in SK011 negative-exclusion and SK012 sibling-overlap rules",
+          "timestamp": "2026-12-20T01:11:26Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/ee0758718e9c20c9a691d75b326ab43d7d38054a"
+        },
+        "date": 1797729483314,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 22044.951,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 22250.274,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 22640.765,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 44.988,
             "unit": "files/s"
           }
         ]
