@@ -109,15 +109,28 @@ to the eagerly imported rule-registration path.
 
 `validators/content.py` owns read-only per-file content validation that adds
 frontmatter parsing or token measurement on top of rule functions:
-`DescriptionValidator`, `ComplexityValidator`, and `MarkdownTokenCounter`.
+`DescriptionValidator`, `ComplexityValidator`, `MarkdownTokenCounter`, and
+`MarkdownProseValidator` (`SK010` mid-sentence prose wrapping).
 
 `validators/hooks.py` and `validators/symlinks.py` own the non-frontmatter
 filesystem mutations: HK005 execute-bit repair and verified SL001 symlink-target
 rewrite. `validators/frontmatter.py` owns frontmatter schema validation,
 normalization, FM010 name repair, and the frontmatter-specific result helpers.
 `validators/plugins.py` owns plugin-tree validation, registration cross-checks,
-LK004 copied-plugin traversal, and optional Claude CLI subprocess integration.
+LK004 copied-plugin traversal, `PluginSourceBudgetValidator` (`PL008` source byte budget),
+and optional Claude CLI subprocess integration. `validators/cross_skill.py` owns
+collection-level pairwise skill comparisons (`SK011` prefix overlap, `SK012` trigger similarity).
 Detection and metadata remain in their rule modules.
+
+## Discovery, Session, and Layout Seams
+
+- `plugin_layouts.py` owns plugin layout descriptors (`PluginLayoutSpec`), layout discovery,
+  overlay metadata detection, bare plugin manifest identification, and manifest target resolution.
+- `plugin_source_tree.py` owns plugin source tree traversal (`enumerate_plugin_source_files`),
+  gitignore boundary enforcement, and source budget tracking.
+- `scan_session.py` owns `ScanSession`, which encapsulates active CLI preset configuration,
+  policy discovery caching, ignore pattern tracking, gitignore check caching, and per-finding
+  policy and severity remapping.
 
 `validators/metadata.py` records schema-vs-lint ownership and provider
 constraint-scope applicability by validator class name. The metadata owner

@@ -49,6 +49,23 @@ To count tokens without running validation:
 skilllint check --tokens-only skills/my-skill/SKILL.md
 ```
 
+### Presets
+
+skilllint provides rules under rule presets:
+
+- `default`: Core specification compliance, structural syntax, schema conformance, and critical issues (e.g. `FM002` invalid YAML syntax or unreadable Markdown). Opinionated portability and style rules are disabled.
+- `recommended`: Enables opinionated lint checks in addition to default rules:
+  - `SK010`: Flag mid-sentence hard prose line wrapping in Markdown (`warning`).
+  - `PL008`: Warn on individual plugin source file size exceeding the byte budget of 150,000 bytes, or 2,000,000 bytes for recognized dependency lockfiles (`info`, promotable to `error`).
+  - `SK011`: Warn when multi-skill description lacks negative-exclusion guidance such as `"Do not use for ..."` (`info`).
+  - `SK012`: Warn on high trigger/description similarity across sibling skills (`info`).
+
+Select a preset via the `--preset` flag:
+
+```console
+skilllint check --preset recommended plugins/my-plugin
+```
+
 Check the exit status in scripts and CI:
 
 - `0`: validation passed. Warnings and info findings may still be present.
@@ -124,20 +141,28 @@ Place a `.skilllint.json` file above the files you want to configure:
 
 ```json
 {
+  "preset": "recommended",
+  "enable": ["SK010", "PL008"],
   "ignore": {
     "": ["AS008"],
     "skills/legacy": ["FM007"]
   },
-  "thresholds": {"SK006": 4400, "SK007": 8800},
-  "severity": {"SK006": "warning"}
+  "thresholds": {"SK006": 4400, "SK007": 8800, "PL008": 150000},
+  "severity": {"SK006": "warning", "PL008": "error"}
 }
 ```
 
 Configuration discovery walks upward from each checked file's directory, or from a checked directory itself. The first ancestor with a `.skilllint.json` or `.claude-plugin/plugin.json` wins. At a plugin root, `.claude-plugin/validator.json` supplies the configuration instead of `.skilllint.json`, even if `validator.json` is absent. A nearer nested `.skilllint.json` takes precedence over that plugin root. Configurations do not merge.
 
+- `preset`: the base rule preset, either `"default"` or `"recommended"`. An explicit CLI `--preset` overrides this setting.
+- `enable`: an array of rule codes to opt in individually (e.g. `["SK010", "PL008"]`), even when running under the `default` preset.
 - `ignore`: rule codes to suppress, keyed by path prefixes relative to the configuration root. An empty prefix applies below the whole root. `skills/legacy` matches that path and its descendants, but not `skills/legacy-old`.
-- `thresholds`: positive integer token limits for `SK006` and `SK007`. `SK006` must be below `SK007`; otherwise both revert to defaults.
-- `severity`: overrides for `SK006`, `SK007`, and `PL006`, accepting `warning` or `info`.
+- `thresholds`: positive integer limits for token counts or file budgets:
+  - `SK006` and `SK007`: token limits. `SK006` must be below `SK007`; otherwise both revert to defaults.
+  - `PL008`: per-file plugin source byte budget limit (default: `150000` bytes for regular source files).
+- `severity`: overrides for rule severity:
+  - `SK006`, `SK007`, `PL006`, `SK010`, `SK011`, and `SK012`: accepting `warning` or `info`.
+  - `PL008`: accepting `error`, `warning`, or `info` (promotable to `error`).
 
 Unsupported or invalid threshold and severity entries are diagnosed on stderr and defaults are used. Fix the configuration rather than relying on a fallback.
 

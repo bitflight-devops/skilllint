@@ -59,6 +59,9 @@ skilllint check --fix plugins/my-plugin
 
 # Count tokens in any markdown file
 skilllint check --tokens-only .claude/CLAUDE.md
+
+# Run with opinionated recommended lint rules enabled
+skilllint check --preset recommended plugins/my-plugin
 ```
 
 Exit codes: `0` = all checks passed · `1` = validation errors · `2` = usage error
