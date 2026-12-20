@@ -351,22 +351,22 @@ def safe_load_yaml_with_colon_fix(fm_text: str) -> tuple[dict | None, str | None
         return parsed, None, [], fm_text
 
 
-def parse_skill_md(path: Path) -> tuple[dict, list[str], str | None, list[str]]:
+def parse_skill_md(path: Path) -> tuple[dict | None, list[str], str | None, list[str]]:
     """Parse a SKILL.md file into frontmatter data and body lines.
 
     Args:
         path: Path to the SKILL.md file.
 
     Returns:
-        Tuple of (frontmatter dict, body lines, YAML error message,
-        colon-recovered field names). Body lines exclude the closing
-        frontmatter delimiter. An unterminated opening delimiter has no
-        recoverable body and returns an empty body.
+        Tuple of (frontmatter dict or None on unreadable/non-UTF-8 file,
+        body lines, YAML error message, colon-recovered field names). Body
+        lines exclude the closing frontmatter delimiter. An unterminated
+        opening delimiter has no recoverable body and returns an empty body.
     """
     try:
         content = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return {}, [], None, []
+    except (OSError, UnicodeDecodeError) as exc:
+        return None, [], str(exc), []
     fm_text, _start, end_line = extract_frontmatter(content)
     if fm_text is None:
         if content.startswith("---"):

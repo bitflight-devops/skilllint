@@ -142,6 +142,8 @@ class AsSeriesValidator:
             Result grouping AS-series findings by severity.
         """
         frontmatter_data, body_lines, _yaml_err, _colon_fields = parse_skill_md(path)
+        if frontmatter_data is None:
+            return ValidationResult(passed=True, errors=[], warnings=[], info=[])
         thresholds = policy.thresholds if policy is not None else DEFAULT_THRESHOLDS
         violations = run_as_series(
             path,

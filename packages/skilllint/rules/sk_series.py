@@ -485,7 +485,12 @@ def check_sk010(content: str, path: Path, *, field: str | None = None) -> list[V
 
     boundary = frontmatter_boundary(normalized)
     if normalized.startswith("---") and boundary is None:
-        return []
+        lines = normalized.splitlines()
+        is_frontmatter_attempt = any(":" in line and not line.strip().startswith("#") for line in lines[1:5]) or any(
+            line.strip() == "---" for line in lines[1:]
+        )
+        if is_frontmatter_attempt:
+            return []
     masked = (
         re.sub(r"[^\n]", " ", normalized[: boundary.body_start]) + normalized[boundary.body_start :]
         if boundary is not None
@@ -594,8 +599,18 @@ def strip_negative_clauses(description: str) -> str:
     kept: list[str] = []
     for clause in _CLAUSE_SPLIT_RE.split(description.strip()):
         cleaned = _TAIL_NEGATIVE_RE.sub("", clause).strip()
-        if cleaned and not _NEGATIVE_EXCLUSION_PATTERNS.search(cleaned):
+        if not cleaned:
+            continue
+        match = _NEGATIVE_EXCLUSION_PATTERNS.search(cleaned)
+        if match is None:
             kept.append(cleaned)
+        else:
+            # If the exclusion is preceded by positive text, keep the positive prefix.
+            prefix = cleaned[: match.start()].rstrip(" ,;:-").strip()
+            # Strip trailing conjunctions like ", but", ", and", "; however"
+            prefix = re.sub(r"(?i)\b(?:but|and|however|yet)\s*$", "", prefix).rstrip(" ,;:-").strip()
+            if prefix:
+                kept.append(prefix)
     return " ".join(kept)
 
 
