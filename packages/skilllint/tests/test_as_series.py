@@ -150,6 +150,16 @@ def test_parse_skill_md_body_lines_excludes_closing_delimiter(tmp_path: pathlib.
     assert body_lines == ["Body content."], f"Expected the delimiter excluded from body_lines, got: {body_lines}"
 
 
+def test_parse_skill_md_returns_none_on_invalid_utf8(tmp_path: pathlib.Path):
+    from skilllint.frontmatter_yaml import parse_skill_md
+
+    bad_skill = tmp_path / "SKILL.md"
+    bad_skill.write_bytes(b"---\nname: invalid-utf8\ndescription: test\n---\n\xff\xfe invalid body\n")
+    fm, _body, err, _colon = parse_skill_md(bad_skill)
+    assert fm is None
+    assert err is not None
+
+
 def test_parse_skill_md_unclosed_frontmatter_returns_empty_body(tmp_path: pathlib.Path):
     """Unclosed frontmatter (opening '---' with no closing '---') yields no body.
 

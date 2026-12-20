@@ -414,6 +414,89 @@ class TestMarkdownProseValidatorAndPresetCli:
             items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
             assert [item["field"] for item in items if item.get("code") == "SK010"] == ["references/arch.md"]
 
+    def test_include_gitignore_scans_gitignored_reference_end_to_end(self, tmp_path: Path) -> None:
+        skill_dir = tmp_path / "skill"
+        refs_dir = skill_dir / "references"
+        refs_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text("---\nname: skill\ndescription: test\n---\n# Skill\n")
+        wrapped_ref = refs_dir / "wrapped.md"
+        wrapped_ref.write_text(
+            "This is a long prose paragraph that wraps mid-sentence across multiple lines\nand should trigger SK010.\n"
+        )
+
+        # Init git repo with gitignored references/
+        import subprocess
+
+        subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+        (tmp_path / ".gitignore").write_text("references/\n")
+
+        # Without --include-gitignore, SK010 is not emitted on gitignored ref
+        from typer.testing import CliRunner
+
+        from skilllint.plugin_validator import app
+
+        res_default = CliRunner().invoke(app, ["check", "--preset", "recommended", str(skill_dir / "SKILL.md")])
+        assert "SK010" not in res_default.output
+
+        # With --include-gitignore, SK010 is emitted
+        res_include = CliRunner().invoke(
+            app, ["check", "--preset", "recommended", "--include-gitignore", str(skill_dir / "SKILL.md")]
+        )
+        assert "SK010" in res_include.output
+
+    def test_reference_local_severity_survives_parent_policy_collection(self, tmp_path: Path) -> None:
+        skill_dir = tmp_path / "skill"
+        refs_dir = skill_dir / "references"
+        refs_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text("---\nname: skill\ndescription: test\n---\n# Skill\n")
+        (skill_dir / ".skilllint.json").write_text('{"preset": "recommended", "severity": {"SK010": "warning"}}')
+        (refs_dir / ".skilllint.json").write_text('{"severity": {"SK010": "info"}}')
+        (refs_dir / "wrapped.md").write_text(
+            "This is a long prose paragraph that wraps mid-sentence across multiple lines\nand should trigger SK010.\n"
+        )
+
+        import json
+
+        from typer.testing import CliRunner
+
+        from skilllint.plugin_validator import app
+
+        res = CliRunner().invoke(
+            app, ["check", "--output-format", "json-lines", "--verbose", str(skill_dir / "SKILL.md")]
+        )
+        assert res.exit_code == 0
+        items = [json.loads(line) for line in res.output.splitlines() if line.strip()]
+        sk010_items = [item for item in items if item.get("code") == "SK010"]
+        assert sk010_items
+        # Must be remapped to 'info' per references/.skilllint.json, not clobbered by parent 'warning'
+        assert all(item["severity"] == "info" for item in sk010_items)
+
+    def test_leading_thematic_break_without_closing_frontmatter_is_checked_for_sk010(self, tmp_path: Path) -> None:
+        # A reference file starting with '---' thematic break and no closing '---'
+        # must still be checked for SK010 prose wrapping.
+        from skilllint.rules.sk_series import check_sk010
+
+        content = "---\n\nThis is a long prose paragraph that wraps mid-sentence across multiple lines\nand should definitely trigger SK010.\n"
+        target = tmp_path / "reference.md"
+        target.write_text(content)
+        issues = check_sk010(content, target)
+        assert any(i.code == "SK010" for i in issues)
+
+    def test_symlinked_reference_directory_is_excluded_from_git_check_ignore(self, tmp_path: Path) -> None:
+        from skilllint.validators.content import MarkdownProseValidator
+
+        skill_dir = tmp_path / "skill"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text("---\nname: skill\ndescription: test\n---\n# Skill\n")
+        external_refs = tmp_path / "external_refs"
+        external_refs.mkdir()
+        (external_refs / "guide.md").write_text("Long line.\n")
+        (skill_dir / "references").symlink_to(external_refs, target_is_directory=True)
+
+        # Must not raise GitCommandError or crash on external symlinked refs dir
+        res = MarkdownProseValidator().validate(skill_dir / "SKILL.md")
+        assert res.passed
+
     def test_sk010_remapped_to_info_coalesces_across_root_skill_and_plugin(self, tmp_path: Path) -> None:
         plugin_dir = tmp_path / "demo"
         (plugin_dir / ".codex-plugin").mkdir(parents=True)

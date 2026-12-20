@@ -87,6 +87,15 @@ class TestCheckSk011AndSk012Unit:
         assert "primary trigger" not in strip_negative_clauses(desc_a).lower()
         assert positive_trigger_jaccard(desc_a, desc_b) < _SIBLING_OVERLAP_THRESHOLD
 
+        # Inline exclusion preceded by positive trigger preserves the positive prefix
+        assert (
+            positive_trigger_jaccard(
+                "Use when deploying Kubernetes manifests, but do not use for database migrations.",
+                "Use when deploying Kubernetes manifests.",
+            )
+            >= 0.80
+        )
+
         profiles = [
             SkillDescriptionProfile("auth-scan", tmp_path / "a.md", desc_a),
             SkillDescriptionProfile("db-check", tmp_path / "b.md", desc_b),
@@ -282,16 +291,16 @@ class TestSk011AndSk012CliIntegration:
     def test_default_preset_short_circuits_before_collecting_skill_collections(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import skilllint.scan_runtime as scan_runtime
+        import skilllint.validators.cross_skill as cross_skill
 
         skills_dir = tmp_path / "skills"
         _write_skill(skills_dir / "alpha", name="alpha", description="Use when formatting SQL queries.")
         _write_skill(skills_dir / "beta", name="beta", description="Use when formatting SQL queries.")
 
-        def _unexpected_collect(_results: object) -> dict[str, list[object]]:
-            raise AssertionError("_collect_skill_collections must not run under preset='default'")
+        def _unexpected_collect(_results: object) -> tuple[dict[str, list[object]], set[Path]]:
+            raise AssertionError("_collect_skill_profiles must not run under preset='default'")
 
-        monkeypatch.setattr(scan_runtime, "_collect_skill_collections", _unexpected_collect)
+        monkeypatch.setattr(cross_skill, "_collect_skill_profiles", _unexpected_collect)
         res = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(skills_dir)])
         assert res.exit_code == 0, res.output
 

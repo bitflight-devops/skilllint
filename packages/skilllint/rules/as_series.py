@@ -83,7 +83,7 @@ def _parse_skill_md(path: pathlib.Path) -> tuple[dict, list[str]]:
     from skilllint.frontmatter_yaml import parse_skill_md  # noqa: PLC0415
 
     frontmatter, body_lines, _yaml_err, _colon_fields = parse_skill_md(path)
-    return frontmatter, body_lines
+    return frontmatter if frontmatter is not None else {}, body_lines
 
 
 def _violation(

@@ -15,6 +15,10 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from skilllint.scan_session import ScanSession
 
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
 from skilllint.command_identity import command_map_name_identity
@@ -22,7 +26,14 @@ from skilllint.limits import MAX_SOURCE_FILE_BYTES
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.plugin_layouts import has_plugin_manifest, resolve_claude_manifest_targets, resolve_plugin_root
 from skilllint.plugin_source_tree import enumerate_plugin_source_files
-from skilllint.policy import IgnoreConfig, ValidationPolicy, _is_suppressed, _resolve_ignore_config, is_rule_enabled
+from skilllint.policy import (
+    IgnoreConfig,
+    ValidationPolicy,
+    _is_suppressed,
+    _resolve_ignore_config,
+    _resolve_policy,
+    is_rule_enabled,
+)
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.claude_manifest_commands import check_claude_manifest_commands
 from skilllint.rules.lk_series import check_lk004
@@ -664,7 +675,9 @@ class PluginSourceBudgetValidator:
         """Initialize plugin source budget validator with optional platform context."""
         self.platform = platform.replace("_", "-") if platform is not None else None
 
-    def validate(self, path: Path, policy: ValidationPolicy | None = None) -> ValidationResult:
+    def validate(
+        self, path: Path, policy: ValidationPolicy | None = None, *, session: ScanSession | None = None
+    ) -> ValidationResult:
         """Check plugin Markdown UTF-8 encoding and, when enabled, PL008 file size budgets."""
         plugin_root = resolve_plugin_root(path)
         if not has_plugin_manifest(plugin_root):
@@ -672,14 +685,26 @@ class PluginSourceBudgetValidator:
 
         entries = enumerate_plugin_source_files(plugin_root)
         errors = check_plugin_markdown_utf8(entries)
+        warnings: list[ValidationIssue] = []
         info: list[ValidationIssue] = []
-        if is_rule_enabled("PL008", policy):
-            max_bytes = (
-                policy.thresholds.get("PL008", MAX_SOURCE_FILE_BYTES) if policy is not None else MAX_SOURCE_FILE_BYTES
-            )
-            info = check_pl008(entries, max_source_bytes=max_bytes)
+        file_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = {}
 
-        return ValidationResult(passed=not errors, errors=errors, warnings=[], info=info)
+        for entry in entries:
+            if session is not None:
+                effective_entry_policy = session.policy_for(entry.path)
+            elif policy is not None:
+                effective_entry_policy = policy
+            else:
+                entry_policy, _ = _resolve_policy(entry.path, file_policy_cache)
+                effective_entry_policy = entry_policy
+
+            if not is_rule_enabled("PL008", effective_entry_policy):
+                continue
+            max_bytes = effective_entry_policy.thresholds.get("PL008", MAX_SOURCE_FILE_BYTES)
+            file_issues = check_pl008([entry], max_source_bytes=max_bytes)
+            info.extend(file_issues)
+
+        return ValidationResult(passed=not errors, errors=errors, warnings=warnings, info=info)
 
     def can_fix(self) -> bool:
         """Return False; encoding and oversized-file remediation require author judgement."""
