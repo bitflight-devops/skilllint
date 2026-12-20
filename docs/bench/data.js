@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797727005299,
+  "lastUpdate": 1797728388970,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -881,6 +881,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 58.978,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "1ed721e4763310f8b10e6fd548990de76cb4aa99",
+          "message": "Merge pull request #403 from bitflight-devops/feat/pl008-utf8-budget-399\n\nfeat(rules): consolidate non-UTF-8 FM002 handling and add opt-in PL008 byte budget",
+          "timestamp": "2026-12-20T00:52:32Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/1ed721e4763310f8b10e6fd548990de76cb4aa99"
+        },
+        "date": 1797728388249,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 15993.361,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 16403.038,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 17078.563,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 61.025,
             "unit": "files/s"
           }
         ]
