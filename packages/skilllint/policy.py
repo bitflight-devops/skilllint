@@ -240,7 +240,8 @@ def _load_policy(config_path: Path) -> tuple[ValidationPolicy, list[str]]:
     thresholds = _parse_thresholds(raw.get("thresholds", {}), config_path, diagnostics)
     severity = _parse_severity(raw.get("severity", {}), config_path, diagnostics)
     has_preset = "preset" in raw
-    preset = _parse_preset(raw.get("preset", "default"), config_path, diagnostics)
+    raw_preset = raw.get("preset", "default")
+    preset = _parse_preset(raw_preset, config_path, diagnostics)
     enable = _parse_enable(raw.get("enable", []), config_path, diagnostics)
     return ValidationPolicy(
         thresholds,
@@ -248,7 +249,7 @@ def _load_policy(config_path: Path) -> tuple[ValidationPolicy, list[str]]:
         _load_ignore_dict(config_path),
         preset=preset,
         enable=enable,
-        explicit_preset=preset if has_preset else None,
+        explicit_preset=preset if has_preset and isinstance(raw_preset, str) and raw_preset in _VALID_PRESETS else None,
     ), diagnostics
 
 

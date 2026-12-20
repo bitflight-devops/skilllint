@@ -19,7 +19,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from io import StringIO, TextIOWrapper
 from pathlib import Path, PurePath
@@ -841,10 +841,7 @@ def _validate_selected_path(
         per_run_policy_cache if per_run_policy_cache is not None else {}
     )
     policy, _policy_root = _resolve_policy(path, policy_cache)
-    policy = merge_cli_preset(
-        ValidationPolicy(policy.thresholds, policy.severity, ignore_config, preset=policy.preset, enable=policy.enable),
-        preset,
-    )
+    policy = merge_cli_preset(replace(policy, ignore=ignore_config), preset)
 
     # raw_codes carries every issue code found before ignore filtering, so the
     # --fix gate below sees suppressed findings too (ignore = suppress

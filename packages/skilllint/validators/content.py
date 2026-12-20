@@ -297,7 +297,12 @@ class MarkdownProseValidator:
         return (refs_dir / ".skilllint.json").is_file() or any(refs_dir.rglob(".skilllint.json"))
 
     def _collect_enabled_targets(
-        self, path: Path, policy: ValidationPolicy | None, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]]
+        self,
+        path: Path,
+        policy: ValidationPolicy | None,
+        policy_cache: dict[str, tuple[ValidationPolicy, Path | None]],
+        *,
+        include_gitignore: bool = False,
     ) -> list[tuple[Path, str]]:
         detected = self.file_type if self.file_type is not None else FileType.detect_file_type(path)
         primary_enabled = is_rule_enabled("SK010", policy)
@@ -338,7 +343,7 @@ class MarkdownProseValidator:
             ]
             if enabled_candidates:
                 ignore_patterns = _load_ignore_patterns()
-                gitignored = _build_gitignore_set(enabled_candidates, base_dir)
+                gitignored = set() if include_gitignore else _build_gitignore_set(enabled_candidates, base_dir)
                 ref_targets = [
                     (ref_path, ref_path.relative_to(base_dir).as_posix())
                     for ref_path in enabled_candidates
@@ -373,11 +378,20 @@ class MarkdownProseValidator:
         cli_preset = primary_policy.cli_preset if primary_policy is not None else None
         return merge_cli_preset(ref_policy, cli_preset)
 
-    def validate(self, path: Path, policy: ValidationPolicy | None = None) -> ValidationResult:
+    def validate(
+        self,
+        path: Path,
+        policy: ValidationPolicy | None = None,
+        *,
+        policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
+        include_gitignore: bool = False,
+    ) -> ValidationResult:
         """Validate SKILL.md, references/*.md, or plugin-root references/*.md for SK010."""
         warnings: list[ValidationIssue] = []
-        policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = {}
-        for target_path, field_name in self._collect_enabled_targets(path, policy, policy_cache):
+        shared_cache = policy_cache if policy_cache is not None else {}
+        for target_path, field_name in self._collect_enabled_targets(
+            path, policy, shared_cache, include_gitignore=include_gitignore
+        ):
             try:
                 content = target_path.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
