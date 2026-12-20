@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -164,6 +165,7 @@ from skilllint.validators.plugins import (  # noqa: F401 - compatibility re-expo
     LK004_SCOPE_DIRS,
     PluginLinkEscapeValidator,
     PluginRegistrationValidator,
+    PluginSourceBudgetValidator,
     PluginStructureValidator,
     _git_bash_path,
     _run_claude_plugin_validate,
@@ -551,6 +553,7 @@ def _get_validators_for_path(path: Path, *, platform: str | None = None) -> list
             PluginAgentFrontmatterValidator(),
             PluginLinkEscapeValidator(platform=platform),
             MarkdownProseValidator(file_type=FileType.PLUGIN, platform=platform),
+            PluginSourceBudgetValidator(platform=platform),
         ))
     elif file_type == FileType.HOOK_CONFIG:
         validators.append(HookValidator())
@@ -623,6 +626,54 @@ def _without_duplicate_plugin_errors(
     return ValidationResult(passed=not errors, errors=errors, warnings=result.warnings, info=result.info)
 
 
+def _deduplicate_fm002_result(result: ValidationResult, seen_fm002_paths: set[str]) -> ValidationResult:
+    if not result.errors:
+        return result
+    deduped_errors: list[ValidationIssue] = []
+    for issue in result.errors:
+        if str(issue.code) == "FM002" and issue.source_location is not None:
+            key = os.path.normpath(issue.source_location.path.absolute())
+            if key in seen_fm002_paths:
+                continue
+            seen_fm002_paths.add(key)
+        deduped_errors.append(issue)
+    if len(deduped_errors) == len(result.errors):
+        return result
+    return result.model_copy(update={"passed": not deduped_errors, "errors": deduped_errors})
+
+
+def _remap_result_severity(result: ValidationResult, severity_map: dict[str, str]) -> ValidationResult:
+    def remap(issue: ValidationIssue) -> ValidationIssue:
+        configured = severity_map.get(str(issue.code))
+        severity: Literal["error", "warning", "info"] = issue.severity
+        if configured == "error":
+            severity = "error"
+        elif configured == "warning":
+            severity = "warning"
+        elif configured == "info":
+            severity = "info"
+        return ValidationIssue(
+            field=issue.field,
+            severity=severity,
+            message=issue.message,
+            code=issue.code,
+            line=issue.line,
+            source_location=issue.source_location,
+            docs_url=issue.docs_url,
+            suggestion=issue.suggestion,
+            platform=issue.platform,
+            authority=issue.authority,
+        )
+
+    issues = [remap(i) for i in [*result.errors, *result.warnings, *result.info]]
+    return ValidationResult(
+        passed=not any(i.severity == "error" for i in issues),
+        errors=[i for i in issues if i.severity == "error"],
+        warnings=[i for i in issues if i.severity == "warning"],
+        info=[i for i in issues if i.severity == "info"],
+    )
+
+
 def _collect_validator_results(
     validators: list[Validator],
     path: Path,
@@ -652,45 +703,20 @@ def _collect_validator_results(
     """
     results: list[tuple[str, ValidationResult]] = []
     reported_plugin_structure_counts: dict[str | tuple[str, str], int] = {}
+    seen_fm002_paths: set[str] = set()
     for validator in validators:
         name = type(validator).__name__
         if policy is not None and isinstance(
-            validator, (ComplexityValidator, AsSeriesValidator, MarkdownProseValidator)
+            validator, (ComplexityValidator, AsSeriesValidator, MarkdownProseValidator, PluginSourceBudgetValidator)
         ):
             result = validator.validate(path, policy)
         else:
             result = validator.validate(path)
         if name == "PluginRegistrationValidator":
             result = _without_duplicate_plugin_errors(result, reported_plugin_structure_counts)
+        result = _deduplicate_fm002_result(result, seen_fm002_paths)
         if policy is not None and policy.severity:
-
-            def remap(issue: ValidationIssue) -> ValidationIssue:
-                configured = policy.severity.get(str(issue.code))
-                severity: Literal["error", "warning", "info"] = issue.severity
-                if configured == "warning":
-                    severity = "warning"
-                elif configured == "info":
-                    severity = "info"
-                return ValidationIssue(
-                    field=issue.field,
-                    severity=severity,
-                    message=issue.message,
-                    code=issue.code,
-                    line=issue.line,
-                    source_location=issue.source_location,
-                    docs_url=issue.docs_url,
-                    suggestion=issue.suggestion,
-                    platform=issue.platform,
-                    authority=issue.authority,
-                )
-
-            issues = [remap(i) for i in [*result.errors, *result.warnings, *result.info]]
-            result = ValidationResult(
-                passed=not any(i.severity == "error" for i in issues),
-                errors=[i for i in issues if i.severity == "error"],
-                warnings=[i for i in issues if i.severity == "warning"],
-                info=[i for i in issues if i.severity == "info"],
-            )
+            result = _remap_result_severity(result, policy.severity)
         if raw_codes_out is not None:
             raw_codes_out.update(str(i.code) for i in (*result.errors, *result.warnings, *result.info))
         # A mapped command name is authored in an external manifest, which can
@@ -1226,7 +1252,11 @@ def _platform_core_issues(
 
 
 def run_platform_checks(
-    path: Path, adapter: PlatformAdapter, *, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None
+    path: Path,
+    adapter: PlatformAdapter,
+    *,
+    policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
+    preset: PresetName | None = None,
 ) -> list[dict]:
     """Run standalone adapter-native and non-AS core validation.
 
@@ -1240,7 +1270,7 @@ def run_platform_checks(
     platform = adapter.id().replace("_", "-")
     violations.extend(
         _issue_to_violation(issue)
-        for issue in _platform_core_issues(path, policy_cache=policy_cache, platform=platform)
+        for issue in _platform_core_issues(path, policy_cache=policy_cache, platform=platform, preset=preset)
     )
     routed = _filter_platform_violations(violations, adapter)
     result = _scoped_result(violations_to_result(routed), platform)

@@ -181,6 +181,37 @@ DESCRIPTION_MIN_LENGTH: int = 20
 
 
 # ---------------------------------------------------------------------------
+# Plugin Source Budget Thresholds (best practices / opinion-catalog.json)
+# ---------------------------------------------------------------------------
+
+#: Default maximum byte size for plugin source and documentation files (PL008).
+#: Source: opinion-catalog.json — keeps plugin assets within typical context
+#: budgets while avoiding noise on standard documentation and source trees.
+MAX_SOURCE_FILE_BYTES: int = 150_000
+
+#: Maximum byte size for dependency lockfiles checked by PL008.
+#: Source: opinion-catalog.json — lockfiles are legitimately larger than source
+#: files and stay capped at 2 MB to catch accidentally bundled blobs.
+MAX_DEPENDENCY_LOCK_BYTES: int = 2_000_000
+
+#: Dependency lockfile basenames governed by MAX_DEPENDENCY_LOCK_BYTES.
+DEPENDENCY_LOCK_NAMES: frozenset[str] = frozenset({
+    "Cargo.lock",
+    "Gemfile.lock",
+    "Pipfile.lock",
+    "bun.lock",
+    "bun.lockb",
+    "composer.lock",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "poetry.lock",
+    "shrinkwrap.yaml",
+    "uv.lock",
+    "yarn.lock",
+})
+
+
+# ---------------------------------------------------------------------------
 # Deprecated / Legacy Limits
 # ---------------------------------------------------------------------------
 # These are kept for backwards compatibility but should not be used for

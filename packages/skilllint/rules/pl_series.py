@@ -1,6 +1,7 @@
-"""PL-series plugin structure rules (PL001-PL006).
+"""PL-series plugin structure rules (PL001-PL008).
 
-PL001-PL006 detection lives here. ``PluginStructureValidator`` in
+PL001-PL006 and PL008 detection lives here (note: PL007 is unassigned because
+unreadable or non-UTF-8 Markdown files report ``FM002``). ``PluginStructureValidator`` in
 ``validators/plugins.py`` is a thin wrapper: it locates the plugin directory,
 runs the ``claude plugin validate`` subprocess, calls these rule functions,
 and packages the result into a ``ValidationResult``.  PL006 has no auto-fix:
@@ -34,6 +35,7 @@ Rule IDs and default severities:
     | PL004 | Component path does not start with './'                   | error     |
     | PL005 | Referenced component file does not exist                  | error     |
     | PL006 | marketplace.json has invalid top-level keys               | split*    |
+    | PL008 | Plugin source file exceeds byte budget (opt-in)           | info      |
     +-------+-----------------------------------------------------------+-----------+
 
     * PL006 severity is not uniform: unrecognized top-level keys are a
@@ -58,12 +60,16 @@ import msgspec
 
 from skilllint.boundary.component_references import command_source_references_from_raw
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
-from skilllint.rule_registry import _make_issue, skilllint_rule
+from skilllint.limits import DEPENDENCY_LOCK_NAMES, MAX_DEPENDENCY_LOCK_BYTES, MAX_SOURCE_FILE_BYTES
+from skilllint.rule_registry import _make_issue, rule_reference, skilllint_rule
+from skilllint.source_location import SourceLocation
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pydantic import JsonValue
 
-    from skilllint.models import ValidationIssue, YamlValue
+    from skilllint.models import SourceEntry, ValidationIssue, YamlValue
 
 # ---------------------------------------------------------------------------
 # Spec sources
@@ -1010,6 +1016,92 @@ def check_pl006(plugin_dir: Path) -> list[ValidationIssue]:
     ]
 
 
+def check_plugin_markdown_utf8(entries: Sequence[SourceEntry]) -> list[ValidationIssue]:
+    """Check every Markdown file in *entries* for strict UTF-8 readability (FM002)."""
+    from skilllint.models import ValidationIssue  # noqa: PLC0415
+
+    issues: list[ValidationIssue] = []
+    for entry in entries:
+        if entry.path.suffix.lower() != ".md":
+            continue
+        try:
+            entry.path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            issues.append(
+                ValidationIssue(
+                    field=entry.rel_path,
+                    severity="error",
+                    message=f"Could not read file: {exc}",
+                    code="FM002",
+                    source_location=SourceLocation(path=entry.path),
+                    docs_url=rule_reference("FM002"),
+                )
+            )
+    return issues
+
+
+@skilllint_rule(
+    "PL008",
+    severity="info",
+    category="plugin",
+    platforms=["agentskills"],
+    fixable=False,
+    default_enabled=False,
+    # No authority: opinion-catalog.json records this byte budget as a lint
+    # opinion with no upstream spec, so violations carry no vendor origin.
+)
+def check_pl008(
+    entries: Sequence[SourceEntry],
+    *,
+    max_source_bytes: int = MAX_SOURCE_FILE_BYTES,
+    max_lock_bytes: int = MAX_DEPENDENCY_LOCK_BYTES,
+    lock_names: frozenset[str] = DEPENDENCY_LOCK_NAMES,
+) -> list[ValidationIssue]:
+    """## PL008 — Plugin source file exceeds byte budget
+
+    Oversized source, documentation, or vendored files inside a plugin bundle
+    bloat installation payloads and prompt context budgets. Recognized
+    dependency lockfiles receive a higher 2 MB cap; all other regular plugin
+    files default to 150,000 bytes.
+
+    **Default:** Off (`default_enabled=False`). Enable with `--preset recommended`
+    or set `"preset": "recommended"` / `"enable": ["PL008"]` in `.skilllint.json`.
+    Configure the source byte threshold via `thresholds.PL008` and optionally
+    promote severity to `"error"` via `severity.PL008`.
+
+    **Source:** Lint opinion (no upstream spec).
+
+    **Fix:** Split large files, exclude vendored artifacts via `.gitignore` or
+    `.pluginvalidatorignore`, or raise `thresholds.PL008` in `.skilllint.json`.
+
+    <!-- examples: PL008 -->
+    """
+    from skilllint.models import ValidationIssue  # noqa: PLC0415
+
+    issues: list[ValidationIssue] = []
+    for entry in entries:
+        limit = max_lock_bytes if entry.path.name in lock_names else max_source_bytes
+        if entry.size_bytes <= limit:
+            continue
+        issues.append(
+            ValidationIssue(
+                field=entry.rel_path,
+                severity="info",
+                message=(
+                    f"Plugin file '{entry.rel_path}' exceeds byte budget ({entry.size_bytes:,} bytes > {limit:,} bytes)"
+                ),
+                code="PL008",
+                source_location=SourceLocation(path=entry.path),
+                docs_url=rule_reference("PL008"),
+                suggestion=(
+                    "Split large files, exclude generated assets via .gitignore or "
+                    ".pluginvalidatorignore, or configure thresholds.PL008 in .skilllint.json"
+                ),
+            )
+        )
+    return issues
+
+
 __all__ = [
     "MARKETPLACE_JSON_ROOT_KEYS",
     "MARKETPLACE_MANIFEST_SCHEMA_URL",
@@ -1022,5 +1114,7 @@ __all__ = [
     "check_pl004",
     "check_pl005",
     "check_pl006",
+    "check_pl008",
+    "check_plugin_markdown_utf8",
     "claude_validation_failure_issue",
 ]

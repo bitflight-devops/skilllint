@@ -48,7 +48,7 @@ class CodexAdapter:
         # FM/SK are the shared Agent Skills frontmatter/quality owners that the
         # explicit path already emitted before this contract became authoritative.
         # LK includes cross-platform LK001 plus Codex-scoped LK004.
-        return {"AS", "CX", "FM", "SK", "LK"}
+        return {"AS", "CX", "FM", "SK", "LK", "PL"}
 
     def plugin_layouts(self) -> tuple[PluginLayout, ...]:
         """Return portable and Codex compatibility plugin-root markers.

@@ -103,14 +103,15 @@ class NamespaceReferenceValidator:
         """
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             errors = [
                 ValidationIssue(
                     field="(file)",
                     severity="error",
                     message=f"Could not read file: {exc}",
-                    code="NR001",
-                    docs_url=rule_reference("NR001"),
+                    code="FM002",
+                    source_location=SourceLocation(path=path),
+                    docs_url=rule_reference("FM002"),
                 )
             ]
             return ValidationResult(passed=False, errors=errors, warnings=[], info=[])

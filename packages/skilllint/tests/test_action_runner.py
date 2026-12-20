@@ -196,13 +196,34 @@ def test_non_cpython_runtime_label_is_preserved(action_env, monkeypatch):
     assert read_outputs(action_env)["tool-python"].startswith("PyPy ")
 
 
-def test_invalid_utf8_publishes_failure_outputs_and_suspends_traceback(action_env, monkeypatch, tmp_path):
+def test_invalid_utf8_publishes_fm002_failure_without_crashing(action_env, monkeypatch, tmp_path):
     path = tmp_path / "broken/SKILL.md"
     path.parent.mkdir()
     path.write_bytes(b"---\nname: broken\n---\n\xff")
     monkeypatch.setenv("INPUT_PATHS", str(path))
+    assert action_runner.run() == 1
+    values = read_outputs(action_env)
+    assert values["result"] == "failed"
+    assert values["exit-code"] == "1"
+    assert values["inspected-count"] == "1"
+    assert "FM002" in values["findings"]
+
+
+def test_unexpected_exception_publishes_failure_outputs_and_suspends_traceback(action_env, monkeypatch, tmp_path):
+    path = tmp_path / "ok/SKILL.md"
+    path.parent.mkdir()
+    path.write_text("---\nname: ok\ndescription: Use when testing crash handling.\n---\n")
+    monkeypatch.setenv("INPUT_PATHS", str(path))
     result = subprocess.run(
-        [sys.executable, "-m", "skilllint.action_runner"],
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys, skilllint.action_runner as ar; "
+                "ar.check = lambda **_kw: (_ for _ in ()).throw(RuntimeError('boom')); "
+                "sys.exit(ar.run())"
+            ),
+        ],
         env=os.environ.copy(),
         text=True,
         stdout=subprocess.PIPE,
@@ -217,7 +238,7 @@ def test_invalid_utf8_publishes_failure_outputs_and_suspends_traceback(action_en
     assert values["findings"] == ""
     match = re.search(r"::stop-commands::([a-f0-9]+)", result.stdout)
     assert match is not None
-    assert result.stdout.index("UnicodeDecodeError") < result.stdout.index(f"::{match.group(1)}::")
+    assert result.stdout.index("RuntimeError") < result.stdout.index(f"::{match.group(1)}::")
 
 
 def test_input_validation_failure_preserves_outputs_and_command_protection(action_env, monkeypatch, capsys):

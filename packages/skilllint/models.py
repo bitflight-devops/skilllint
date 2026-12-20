@@ -78,6 +78,15 @@ class AppliedFix:
     description: str
 
 
+@dataclass(frozen=True, slots=True)
+class SourceEntry:
+    """Regular non-symlinked source file inside a plugin directory."""
+
+    path: Path
+    rel_path: str
+    size_bytes: int
+
+
 class Validator(Protocol):
     """Structural contract implemented by validators."""
 
@@ -112,6 +121,7 @@ __all__ = [
     "AppliedFix",
     "FileResults",
     "RelocatingFixer",
+    "SourceEntry",
     "ValidationIssue",
     "ValidationResult",
     "Validator",

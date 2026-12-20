@@ -39,8 +39,10 @@ from .plugin_layouts import (
     find_link_scope_plugin_dir,  # noqa: F401
     find_marketplace_dir,  # noqa: F401
     find_plugin_dir,
+    has_plugin_manifest,  # noqa: F401
     is_plugin_layout_root,
     resolve_claude_manifest_targets,  # noqa: F401
+    resolve_plugin_root,  # noqa: F401
 )
 from .plugin_manifest import _load_plugin_json
 from .reporting import CIReporter, ConsoleReporter, FileResults, Reporter
@@ -1226,7 +1228,50 @@ def collect_validation_results(
 
     _coalesce_command_map_names(all_results)
     _coalesce_sk010_issues(all_results)
+    _coalesce_file_read_errors(all_results)
+    _coalesce_pl008_issues(all_results)
     return CheckRun(results=all_results, fixes=all_fixes)
+
+
+def _pl008_identity(issue: ValidationIssue, fallback_path: Path) -> str | None:
+    if str(issue.code) != "PL008":
+        return None
+    if issue.source_location is not None:
+        return os.path.normpath(issue.source_location.path.absolute())
+    return f"{os.path.normpath(fallback_path.absolute())}::{issue.field}"
+
+
+def _filter_pl008_bucket(
+    bucket: list[ValidationIssue], file_path: Path, seen: set[str]
+) -> tuple[list[ValidationIssue], bool]:
+    filtered: list[ValidationIssue] = []
+    changed = False
+    for issue in bucket:
+        ident = _pl008_identity(issue, file_path)
+        if ident is not None:
+            if ident in seen:
+                changed = True
+                continue
+            seen.add(ident)
+        filtered.append(issue)
+    return filtered, changed
+
+
+def _coalesce_pl008_issues(results: FileResults) -> None:
+    """Keep one PL008 finding per source file across overlapping plugin targets."""
+    seen: set[str] = set()
+    for file_path, groups in results.items():
+        for index, (name, result) in enumerate(groups):
+            errors, err_changed = _filter_pl008_bucket(result.errors, file_path, seen)
+            warnings, warn_changed = _filter_pl008_bucket(result.warnings, file_path, seen)
+            info, info_changed = _filter_pl008_bucket(result.info, file_path, seen)
+            if err_changed or warn_changed or info_changed:
+                groups[index] = (
+                    name,
+                    result.model_copy(
+                        update={"passed": not errors, "errors": errors, "warnings": warnings, "info": info}
+                    ),
+                )
 
 
 def _sk010_identity(issue: ValidationIssue) -> tuple[str, int | None, int | None] | None:
@@ -1304,6 +1349,46 @@ def _coalesce_sk010_issues(results: FileResults) -> None:
                         update={"passed": not errors, "errors": errors, "warnings": warnings, "info": info}
                     ),
                 )
+
+
+def _direct_fm002_claims(results: FileResults) -> set[str]:
+    direct_claimed: set[str] = set()
+    for file_path, groups in results.items():
+        file_key = os.path.normpath(_ignore_path(file_path).absolute())
+        for _name, result in groups:
+            for issue in result.errors:
+                if str(issue.code) == "FM002" and issue.source_location is not None:
+                    src_key = os.path.normpath(issue.source_location.path.absolute())
+                    if src_key == file_key:
+                        direct_claimed.add(src_key)
+    return direct_claimed
+
+
+def _keep_fm002_issue(issue: ValidationIssue, file_key: str, direct_claimed: set[str], seen_paths: set[str]) -> bool:
+    if str(issue.code) != "FM002" or issue.source_location is None:
+        return True
+    src_key = os.path.normpath(issue.source_location.path.absolute())
+    if src_key in direct_claimed and src_key != file_key:
+        return False
+    if src_key in seen_paths:
+        return False
+    seen_paths.add(src_key)
+    return True
+
+
+def _coalesce_file_read_errors(results: FileResults) -> None:
+    """Keep a single FM002 read/decode error per broken file, preferring direct file targets."""
+    direct_claimed = _direct_fm002_claims(results)
+    seen_paths: set[str] = set()
+    for file_path, groups in results.items():
+        file_key = os.path.normpath(_ignore_path(file_path).absolute())
+        for index, (name, result) in enumerate(groups):
+            errors = [
+                issue for issue in result.errors if _keep_fm002_issue(issue, file_key, direct_claimed, seen_paths)
+            ]
+            if len(errors) == len(result.errors):
+                continue
+            groups[index] = (name, result.model_copy(update={"passed": not errors, "errors": errors}))
 
 
 def _coalesce_command_map_names(results: FileResults) -> None:

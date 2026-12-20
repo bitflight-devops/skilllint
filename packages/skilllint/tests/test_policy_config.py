@@ -364,3 +364,24 @@ def test_is_rule_enabled_fails_closed_without_registry_entry(monkeypatch: pytest
     assert is_rule_enabled("SK010", None) is False
     assert is_rule_enabled("SK010", ValidationPolicy(DEFAULT_THRESHOLDS, {}, {}, preset="default")) is False
     assert is_rule_enabled("SK010", ValidationPolicy(DEFAULT_THRESHOLDS, {}, {}, preset="recommended")) is True
+    assert is_rule_enabled("PL008", None) is False
+
+
+def test_pl008_threshold_error_severity_and_sk006_reset_preservation(tmp_path: Path) -> None:
+    cfg = tmp_path / ".skilllint.json"
+    cfg.write_text(
+        json.dumps({
+            "enable": ["PL008"],
+            "thresholds": {"PL008": 50_000, "SK006": 9000, "SK007": 8800},
+            "severity": {"PL008": "error"},
+        })
+    )
+    policy, diagnostics = _load_policy(cfg)
+
+    assert policy.enable == frozenset({"PL008"})
+    assert policy.thresholds["PL008"] == 50_000
+    assert policy.thresholds["SK006"] == DEFAULT_THRESHOLDS["SK006"]
+    assert policy.thresholds["SK007"] == DEFAULT_THRESHOLDS["SK007"]
+    assert policy.severity == {"PL008": "error"}
+    assert len(diagnostics) == 1
+    assert "SK006" in diagnostics[0]
