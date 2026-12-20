@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797696786306,
+  "lastUpdate": 1797727005299,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -839,6 +839,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 52.961,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "18cda417ea3916b55df27e2fb62b389450073368",
+          "message": "Merge pull request #402 from bitflight-devops/feat/sk010-prose-wrapping-397\n\nfeat(rules): add opt-in SK010 prose wrapping rule and recommended preset",
+          "timestamp": "2026-12-20T00:30:06Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/18cda417ea3916b55df27e2fb62b389450073368"
+        },
+        "date": 1797727004611,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 16751.324,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 16972.342,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 17343.839,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 58.978,
             "unit": "files/s"
           }
         ]
