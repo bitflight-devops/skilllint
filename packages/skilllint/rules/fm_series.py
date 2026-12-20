@@ -378,8 +378,9 @@ def check_fm005(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     ## Example
     ```yaml
     ---
-    name: my-agent
-    maxTurns: "5"
+    name: my-skill
+    description: Use this skill when verifying frontmatter types.
+    metadata: not-a-dict
     ---
     ```
 
@@ -387,8 +388,10 @@ def check_fm005(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
 
     ```yaml
     ---
-    name: my-agent
-    maxTurns: 5
+    name: my-skill
+    description: Use this skill when verifying frontmatter types.
+    metadata:
+      version: "1"
     ---
     ```
 
@@ -425,10 +428,13 @@ def check_fm006(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     to default behavior instead of applying the intended configuration.
 
     ## Example
+    In `agents/reviewer.md`:
+
     ```yaml
     ---
-    name: my-skill
-    effort: extreme
+    name: reviewer
+    description: Use when reviewing pull requests.
+    permissionMode: alien
     ---
     ```
 
@@ -436,8 +442,9 @@ def check_fm006(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
 
     ```yaml
     ---
-    name: my-skill
-    effort: high
+    name: reviewer
+    description: Use when reviewing pull requests.
+    permissionMode: plan
     ---
     ```
 
