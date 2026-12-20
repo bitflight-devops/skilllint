@@ -46,9 +46,8 @@ from skilllint.scan_runtime import (
     _load_ignore_patterns,
     enumerate_plugin_source_files,
     find_link_scope_plugin_dir as _scan_find_link_scope_plugin_dir,
-    find_marketplace_dir,
-    find_plugin_dir,
     has_plugin_manifest,
+    resolve_claude_manifest_targets,
     resolve_plugin_root,
 )
 from skilllint.source_location import SourceLocation
@@ -282,7 +281,7 @@ class PluginRegistrationValidator:
         warnings: list[ValidationIssue] = []
         info: list[ValidationIssue] = []
 
-        plugin_dir = find_plugin_dir(path)
+        plugin_dir, _plugin_json = resolve_claude_manifest_targets(path)
         if plugin_dir is None:
             return ValidationResult(passed=True, errors=errors, warnings=warnings, info=info)
 
@@ -363,23 +362,7 @@ class PluginStructureValidator:
     @staticmethod
     def _resolve_manifest_targets(path: Path) -> tuple[Path | None, Path | None]:
         """Return ``(plugin_dir, plugin_json_path)`` without letting non-Claude manifests leak up-tree."""
-        if path.is_file():
-            normalized = Path(os.path.normpath(path.absolute()))
-            if normalized.parent.name == ".claude-plugin" and normalized.name in {"plugin.json", "marketplace.json"}:
-                plugin_dir = normalized.parent.parent
-                plugin_json_path = (
-                    normalized if normalized.name == "plugin.json" else plugin_dir / ".claude-plugin" / "plugin.json"
-                )
-                return plugin_dir, plugin_json_path
-            is_foreign_provider_overlay = normalized.parent.name.startswith(".") and normalized.parent.name.endswith(
-                "-plugin"
-            )
-            if normalized.name == "plugin.json" and not is_foreign_provider_overlay:
-                return None, path
-            return None, None
-        plugin_dir = find_plugin_dir(path) or find_marketplace_dir(path)
-        plugin_json_path = plugin_dir / ".claude-plugin" / "plugin.json" if plugin_dir is not None else None
-        return plugin_dir, plugin_json_path
+        return resolve_claude_manifest_targets(path)
 
     @staticmethod
     def _append_local_manifest_issues(
