@@ -232,6 +232,8 @@ def _check_as008(tools: list[str], path: pathlib.Path) -> list[dict]:
     miss.
 
     ## Example
+    With `.mcp.json` declaring `{"mcpServers": {"GitHub": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"]}}}`:
+
     ```yaml
     ---
     name: my-skill

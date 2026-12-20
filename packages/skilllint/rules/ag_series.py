@@ -203,6 +203,8 @@ def check_ag002(frontmatter: dict, path: Path) -> list[ValidationIssue]:
     miss or fail to resolve.
 
     ## Example
+    With `.mcp.json` declaring `{"mcpServers": {"GitHub": {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"]}}}`:
+
     ```yaml
     ---
     name: my-agent
