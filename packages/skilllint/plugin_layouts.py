@@ -102,8 +102,13 @@ def is_plugin_layout_root(
     if validation_target != "manifest" and (directory / ".claude-plugin" / "marketplace.json").is_file():
         return True
     dir_name = Path(os.path.normpath(directory.absolute())).name
-    manifest_paths = _layout_manifest_paths(adapters, validation_target=validation_target)
-    is_overlay_dir = _is_overlay_metadata_dir(dir_name, manifest_paths)
+    all_manifest_paths = _layout_manifest_paths(adapters)
+    manifest_paths = (
+        all_manifest_paths
+        if validation_target is None
+        else _layout_manifest_paths(adapters, validation_target=validation_target)
+    )
+    is_overlay_dir = _is_overlay_metadata_dir(dir_name, all_manifest_paths)
     for manifest_path in manifest_paths:
         if _is_bare_plugin_manifest(manifest_path) and is_overlay_dir:
             continue
@@ -142,6 +147,8 @@ def resolve_claude_manifest_targets(
     if not path.is_dir() and path.name in {"plugin.json", "marketplace.json"}:
         normalized = Path(os.path.normpath(path.absolute()))
         if normalized.parent.name == ".claude-plugin":
+            if not normalized.is_file():
+                return None, None
             plugin_dir = normalized.parent.parent
             plugin_json_path = (
                 normalized if normalized.name == "plugin.json" else plugin_dir / ".claude-plugin" / "plugin.json"

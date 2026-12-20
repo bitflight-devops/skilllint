@@ -32,6 +32,9 @@ from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
 from .plugin_layouts import (
     _adapter_plugin_layouts,
+    _is_bare_plugin_manifest,
+    _is_overlay_metadata_dir,
+    _layout_manifest_paths,
     clear_declared_plugin_layouts_cache,  # noqa: F401
     find_link_scope_plugin_dir,  # noqa: F401
     find_marketplace_dir,  # noqa: F401
@@ -374,10 +377,8 @@ def _plugin_layout_matches(directory: Path, adapter: PlatformAdapter) -> list[tu
             # provider overlay such as .claude-plugin/plugin.json or
             # .cursor-plugin/plugin.json is not another portable plugin rooted
             # inside that hidden metadata directory.
-            if (
-                marker_parts == ("plugin.json",)
-                and manifest.parent.name.startswith(".")
-                and manifest.parent.name.endswith("-plugin")
+            if _is_bare_plugin_manifest(layout.manifest_path) and _is_overlay_metadata_dir(
+                manifest.parent.name, _layout_manifest_paths()
             ):
                 continue
             root = manifest

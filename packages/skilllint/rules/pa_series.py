@@ -308,8 +308,8 @@ def check_pa001(path: Path) -> ValidationResult:
     warnings: list[ValidationIssue] = []
     info: list[ValidationIssue] = []
 
-    plugin_dir, _plugin_json = resolve_claude_manifest_targets(path)
-    if plugin_dir is None:
+    plugin_dir, plugin_json = resolve_claude_manifest_targets(path)
+    if plugin_dir is None or plugin_json is None or not plugin_json.is_file():
         return ValidationResult(passed=True, errors=errors, warnings=warnings, info=info)
 
     agents_dir = plugin_dir / "agents"
