@@ -72,7 +72,7 @@ class DescriptionValidator:
 
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             errors.append(
                 ValidationIssue(
                     field="(file)",
@@ -80,6 +80,7 @@ class DescriptionValidator:
                     message=f"Could not read file: {exc}",
                     code="FM002",
                     docs_url=rule_reference("FM002"),
+                    source_location=SourceLocation(path=path),
                 )
             )
             return ValidationResult(passed=False, errors=errors, warnings=warnings, info=info)
@@ -163,7 +164,7 @@ class ComplexityValidator:
 
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             errors.append(
                 ValidationIssue(
                     field="(file)",
@@ -171,6 +172,7 @@ class ComplexityValidator:
                     message=f"Could not read file: {exc}",
                     code="FM002",
                     docs_url=rule_reference("FM002"),
+                    source_location=SourceLocation(path=path),
                 )
             )
             return ValidationResult(passed=False, errors=errors, warnings=warnings, info=info)
@@ -234,13 +236,14 @@ class MarkdownTokenCounter:
         """
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             error = ValidationIssue(
                 field="(file)",
                 severity="error",
                 message=f"Could not read file: {exc}",
                 code="FM002",
                 docs_url=rule_reference("FM002"),
+                source_location=SourceLocation(path=path),
             )
             return ValidationResult(passed=False, errors=[error], warnings=[], info=[])
         return ValidationResult(passed=True, errors=[], warnings=[], info=check_tc001(content))
@@ -257,7 +260,7 @@ class MarkdownTokenCounter:
         """
         try:
             content = path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return None
 
         if body_only:
