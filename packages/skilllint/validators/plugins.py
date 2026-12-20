@@ -15,6 +15,10 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from skilllint.scan_session import ScanSession
 
 from skilllint.boundary.plugin_manifest_ingest import PluginManifestDefect, ingest_plugin_manifest
 from skilllint.command_identity import command_map_name_identity
@@ -29,7 +33,6 @@ from skilllint.policy import (
     _resolve_ignore_config,
     _resolve_policy,
     is_rule_enabled,
-    merge_cli_preset,
 )
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.claude_manifest_commands import check_claude_manifest_commands
@@ -672,7 +675,9 @@ class PluginSourceBudgetValidator:
         """Initialize plugin source budget validator with optional platform context."""
         self.platform = platform.replace("_", "-") if platform is not None else None
 
-    def validate(self, path: Path, policy: ValidationPolicy | None = None) -> ValidationResult:
+    def validate(
+        self, path: Path, policy: ValidationPolicy | None = None, *, session: ScanSession | None = None
+    ) -> ValidationResult:
         """Check plugin Markdown UTF-8 encoding and, when enabled, PL008 file size budgets."""
         plugin_root = resolve_plugin_root(path)
         if not has_plugin_manifest(plugin_root):
@@ -685,29 +690,19 @@ class PluginSourceBudgetValidator:
         file_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = {}
 
         for entry in entries:
-            # When caller passes an explicit in-memory policy, respect it over disk defaults
-            if policy is not None and (policy.enable or policy.thresholds or policy.severity):
+            if session is not None:
+                effective_entry_policy = session.policy_for(entry.path)
+            elif policy is not None:
                 effective_entry_policy = policy
             else:
                 entry_policy, _ = _resolve_policy(entry.path, file_policy_cache)
-                effective_entry_policy = merge_cli_preset(
-                    entry_policy, policy.cli_preset if policy is not None else None
-                )
+                effective_entry_policy = entry_policy
+
             if not is_rule_enabled("PL008", effective_entry_policy):
                 continue
             max_bytes = effective_entry_policy.thresholds.get("PL008", MAX_SOURCE_FILE_BYTES)
             file_issues = check_pl008([entry], max_source_bytes=max_bytes)
-            if effective_entry_policy.severity:
-                configured_sev = effective_entry_policy.severity.get("PL008")
-                if configured_sev in {"error", "warning", "info"}:
-                    file_issues = [i.model_copy(update={"severity": configured_sev}) for i in file_issues]
-            for issue in file_issues:
-                if issue.severity == "error":
-                    errors.append(issue)
-                elif issue.severity == "warning":
-                    warnings.append(issue)
-                else:
-                    info.append(issue)
+            info.extend(file_issues)
 
         return ValidationResult(passed=not errors, errors=errors, warnings=warnings, info=info)
 

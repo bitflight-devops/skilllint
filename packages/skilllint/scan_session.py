@@ -6,7 +6,6 @@ all discovery, validator, and reporting seams.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -22,7 +21,6 @@ from .policy import (
     is_rule_enabled,
     merge_cli_preset,
 )
-from .scan_runtime import _build_gitignore_set, _is_ignored, _load_ignore_patterns
 
 _SEVERITY_LITERALS: dict[str, Literal["error", "warning", "info"]] = {
     "error": "error",
@@ -39,7 +37,8 @@ class ScanSession:
     include_gitignore: bool = False
     policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = field(default_factory=dict)
     ignore_cache: dict[str, tuple[IgnoreConfig, Path | None]] = field(default_factory=dict)
-    _gitignore_sets: dict[str, frozenset[str]] = field(default_factory=dict)
+    _gitignored_paths: set[str] = field(default_factory=set)
+    _gitchecked_paths: set[str] = field(default_factory=set)
     _ignore_patterns: list[str] = field(default_factory=list)
     _ignore_patterns_loaded: bool = False
 
@@ -56,39 +55,47 @@ class ScanSession:
         """Resolve ignore dictionary and config root for *path*."""
         return _resolve_ignore_config(path, self.ignore_cache)
 
-    def is_suppressed(self, path: Path, code: str) -> bool:
+    def is_suppressed(self, path: Path, code: str, *, follow_file_symlinks: bool = True) -> bool:
         """Return True when rule *code* is suppressed by ignore config for *path*."""
         config, root = self.ignore_config_for(path)
-        return root is not None and _is_suppressed(config, path, root, code)
+        return root is not None and _is_suppressed(config, path, root, code, follow_file_symlinks=follow_file_symlinks)
 
     def _get_ignore_patterns(self) -> list[str]:
         if not self._ignore_patterns_loaded:
+            from .scan_runtime import _load_ignore_patterns  # noqa: PLC0415
+
             self._ignore_patterns = _load_ignore_patterns()
             self._ignore_patterns_loaded = True
         return self._ignore_patterns
 
-    def is_gitignored(self, path: Path, base_dir: Path) -> bool:
-        """Check if *path* is excluded by gitignore under *base_dir*."""
-        if self.include_gitignore:
-            return False
-        base_key = os.path.normpath(base_dir.resolve().as_posix())
-        if base_key not in self._gitignore_sets:
-            try:
-                self._gitignore_sets[base_key] = _build_gitignore_set([path], base_dir)
-            except (OSError, RuntimeError):
-                return False
-        return str(path.resolve()) in self._gitignore_sets[base_key]
+    def filter_ignored_paths(self, candidates: list[Path] | tuple[Path, ...], base_dir: Path) -> list[Path]:
+        """Filter out candidates matching .pluginvalidatorignore or gitignore."""
+        from .scan_runtime import _build_gitignore_set, _is_ignored  # noqa: PLC0415
 
-    def is_file_ignored(self, path: Path, base_dir: Path | None = None) -> bool:
-        """Return True if *path* is gitignored or matches .pluginvalidatorignore."""
         patterns = self._get_ignore_patterns()
-        if patterns and _is_ignored(path, patterns):
-            return True
-        return bool(base_dir is not None and self.is_gitignored(path, base_dir))
+        non_pv_ignored = [p for p in candidates if not (patterns and _is_ignored(p, patterns))]
+        if not non_pv_ignored or self.include_gitignore:
+            return non_pv_ignored
 
-    def remap_issue_severity(self, issue: ValidationIssue, target_path: Path) -> ValidationIssue:
-        """Remap *issue* severity using the policy governing *target_path*."""
-        policy = self.policy_for(target_path)
+        unqueried = [p for p in non_pv_ignored if str(p.resolve()) not in self._gitchecked_paths]
+        if unqueried:
+            try:
+                gitignored = _build_gitignore_set(unqueried, base_dir)
+                self._gitignored_paths.update(gitignored)
+                self._gitchecked_paths.update(str(p.resolve()) for p in unqueried)
+            except (OSError, RuntimeError):
+                pass
+
+        return [p for p in non_pv_ignored if str(p.resolve()) not in self._gitignored_paths]
+
+    def remap_issue_severity(self, issue: ValidationIssue, default_target_path: Path) -> ValidationIssue:
+        """Remap *issue* severity using the policy governing its source location or *default_target_path*."""
+        path = (
+            issue.source_location.path
+            if issue.source_location is not None and issue.source_location.path is not None
+            else default_target_path
+        )
+        policy = self.policy_for(path)
         configured = policy.severity.get(str(issue.code))
         target_sev = _SEVERITY_LITERALS.get(configured or "")
         if target_sev is not None and target_sev != issue.severity:
@@ -96,23 +103,34 @@ class ScanSession:
         return issue
 
     def apply_policy(
-        self, result: ValidationResult, target_path: Path, *, apply_ignore: bool = True
+        self, result: ValidationResult, default_target_path: Path, *, apply_ignore: bool = True
     ) -> ValidationResult:
-        """Remap severity and apply ignore-suppression for *target_path*."""
-        policy = self.policy_for(target_path)
-        issues = [*result.errors, *result.warnings, *result.info]
-        if policy.severity:
-            issues = [self.remap_issue_severity(i, target_path) for i in issues]
+        """Remap severity and apply ignore-suppression per issue location."""
+        from .command_identity import command_map_name_identity  # noqa: PLC0415
 
-        if apply_ignore:
-            config, root = self.ignore_config_for(target_path)
-            if root is not None:
-                issues = [i for i in issues if not _is_suppressed(config, target_path, root, str(i.code))]
+        issues: list[ValidationIssue] = []
+        for issue in (*result.errors, *result.warnings, *result.info):
+            identity = command_map_name_identity(issue)
+            if identity is not None:
+                source, _field, _platform = identity
+                if apply_ignore and self.is_suppressed(source, str(issue.code), follow_file_symlinks=False):
+                    continue
+                effective_path = source
+            else:
+                effective_path = (
+                    issue.source_location.path
+                    if issue.source_location is not None and issue.source_location.path is not None
+                    else default_target_path
+                )
+                if apply_ignore and self.is_suppressed(effective_path, str(issue.code)):
+                    continue
+            issues.append(self.remap_issue_severity(issue, effective_path))
 
         errors = [i for i in issues if i.severity == "error"]
         warnings = [i for i in issues if i.severity == "warning"]
         info = [i for i in issues if i.severity == "info"]
-        return ValidationResult(passed=not errors, errors=errors, warnings=warnings, info=info)
+        passed = result.passed if len(errors) == len(result.errors) else not errors
+        return ValidationResult(passed=passed, errors=errors, warnings=warnings, info=info)
 
 
 __all__ = ["ScanSession"]

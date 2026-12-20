@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import operator
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from skilllint.scan_session import ScanSession
 
 from ruamel.yaml import YAMLError
 
@@ -303,6 +307,7 @@ class MarkdownProseValidator:
         policy_cache: dict[str, tuple[ValidationPolicy, Path | None]],
         *,
         include_gitignore: bool = False,
+        session: ScanSession | None = None,
     ) -> list[tuple[Path, str]]:
         detected = self.file_type if self.file_type is not None else FileType.detect_file_type(path)
         primary_enabled = is_rule_enabled("SK010", policy)
@@ -345,13 +350,21 @@ class MarkdownProseValidator:
 
             if enabled_candidates:
                 candidate_paths = [p for p, _ in enabled_candidates]
-                ignore_patterns = _load_ignore_patterns()
-                gitignored = set() if include_gitignore else _build_gitignore_set(candidate_paths, base_dir)
+                if session is not None:
+                    kept_paths = set(session.filter_ignored_paths(candidate_paths, base_dir))
+                else:
+                    ignore_patterns = _load_ignore_patterns()
+                    gitignored = set() if include_gitignore else _build_gitignore_set(candidate_paths, base_dir)
+                    kept_paths = {
+                        p
+                        for p in candidate_paths
+                        if str(p.resolve()) not in gitignored
+                        and not (ignore_patterns and _is_ignored(p, ignore_patterns))
+                    }
                 ref_targets = [
                     (ref_path, ref_path.relative_to(base_dir).as_posix())
                     for ref_path, _ in enabled_candidates
-                    if str(ref_path.resolve()) not in gitignored
-                    and not (ignore_patterns and _is_ignored(ref_path, ignore_patterns))
+                    if ref_path in kept_paths
                 ]
                 targets.extend(sorted(ref_targets, key=operator.itemgetter(1)))
         return targets
@@ -388,14 +401,19 @@ class MarkdownProseValidator:
         *,
         policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
         include_gitignore: bool = False,
+        session: ScanSession | None = None,
     ) -> ValidationResult:
         """Validate SKILL.md, references/*.md, or plugin-root references/*.md for SK010."""
         errors: list[ValidationIssue] = []
         warnings: list[ValidationIssue] = []
         info: list[ValidationIssue] = []
-        shared_cache = policy_cache if policy_cache is not None else {}
+        shared_cache = (
+            session.policy_cache if session is not None else (policy_cache if policy_cache is not None else {})
+        )
+        effective_inc_git = session.include_gitignore if session is not None else include_gitignore
+        effective_policy = session.policy_for(path) if session is not None else policy
         for target_path, field_name in self._collect_enabled_targets(
-            path, policy, shared_cache, include_gitignore=include_gitignore
+            path, effective_policy, shared_cache, include_gitignore=effective_inc_git, session=session
         ):
             target_policy = self._policy_for_target(target_path, path, policy, shared_cache)
             try:

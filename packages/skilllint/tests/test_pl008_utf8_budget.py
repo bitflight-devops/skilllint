@@ -275,6 +275,23 @@ class TestPluginSourceBudgetCliAndPolicy:
         policy = ValidationPolicy({"PL008": 100}, {}, {}, enable=frozenset({"PL008"}))
         assert [issue.code for issue in validator.validate(tmp_path, policy).info] == ["PL008"]
 
+    def test_nested_subdir_policy_overrides_parent_pl008_threshold(self, tmp_path: Path) -> None:
+        (tmp_path / ".claude-plugin").mkdir()
+        (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"name": "demo"}')
+        (tmp_path / ".skilllint.json").write_text('{"preset": "recommended", "thresholds": {"PL008": 50}}')
+        assets = tmp_path / "assets"
+        assets.mkdir()
+        (assets / ".skilllint.json").write_text('{"thresholds": {"PL008": 500}}')
+        (assets / "medium.bin").write_bytes(b"x" * 200)
+
+        from typer.testing import CliRunner
+
+        from skilllint.plugin_validator import app
+
+        res = CliRunner().invoke(app, ["check", "--output-format", "json-lines", str(tmp_path)])
+        assert res.exit_code == 0
+        assert "PL008" not in res.output
+
     def test_marketplace_only_catalog_root_does_not_scan_repo_or_duplicate_nested_plugins(self, tmp_path: Path) -> None:
         (tmp_path / ".claude-plugin").mkdir()
         (tmp_path / ".claude-plugin" / "marketplace.json").write_text(

@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from rich.console import Console
 
     from .models import AppliedFix, ValidationIssue, ValidationResult
+    from .scan_session import ScanSession
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -1108,6 +1109,33 @@ class CheckRun:
     fixes: list[AppliedFix]
 
 
+def _build_initial_ignored_and_base(
+    expanded_paths: list[Path], *, fix: bool, include_gitignore: bool
+) -> tuple[list[Path], set[int], Path | None, dict[Path, Path], Callable[[Path], bool]]:
+    ignore_patterns = _load_ignore_patterns()
+    initially_ignored = {
+        index
+        for index, path in enumerate(expanded_paths)
+        if ignore_patterns and _is_ignored(_ignore_path(path), ignore_patterns)
+    }
+    norm_paths = [_normalize_parent_alias(path) for path in expanded_paths] if fix else expanded_paths
+    scan_base = _compute_scan_base(norm_paths)
+    queued_identities = _queued_identities(norm_paths, scan_base) if fix else {}
+    ignored_set: frozenset[str] = (
+        _build_gitignore_set([_ignore_path(path) for path in norm_paths], scan_base)
+        if not include_gitignore
+        else frozenset()
+    )
+
+    def should_skip(p: Path) -> bool:
+        if ignore_patterns and _is_ignored(p, ignore_patterns):
+            return True
+        return str(p.resolve()) in ignored_set
+
+    initially_ignored.update(index for index, path in enumerate(norm_paths) if should_skip(_ignore_path(path)))
+    return norm_paths, initially_ignored, scan_base, queued_identities, should_skip
+
+
 def collect_validation_results(
     *,
     expanded_paths: list[Path],
@@ -1123,71 +1151,36 @@ def collect_validation_results(
     preset: PresetName | None = None,
     policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
 ) -> CheckRun:
-    """Validate every path that is not ignored and gather the results.
+    """Validate every path that is not ignored and gather the results."""
+    from .scan_session import ScanSession  # noqa: PLC0415
+    from .validators.cross_skill import evaluate_cross_skill_checks  # noqa: PLC0415
 
-    Dependencies from ``plugin_validator`` are injected as callbacks to
-    avoid circular imports at module level.
-
-    Args:
-        expanded_paths: Resolved file paths to validate.
-        check: Validate only, don't auto-fix.
-        fix: Auto-fix issues where possible.
-        verbose: Show detailed output.
-        platform_override: Restrict to this adapter ID.
-        validate_single_path: Callback to validate a single path.
-        validate_file: Callback to validate a file with platform adapters.
-        violations_to_result: Callback to convert violations to ValidationResult.
-        adapters: Platform adapter registry dict.
-        include_gitignore: When False (default), paths excluded by git's ignore
-            rules are skipped. When True, gitignored paths are included.
-
-    Returns:
-        The results and the fixes applied.
-    """
-    ignore_patterns = _load_ignore_patterns()
-    # Keep each input's decision: ignored and unignored spellings can normalize to the same path.
-    initially_ignored = {
-        index
-        for index, path in enumerate(expanded_paths)
-        if ignore_patterns and _is_ignored(_ignore_path(path), ignore_patterns)
-    }
-
-    expanded_paths = [_normalize_parent_alias(path) for path in expanded_paths] if fix else expanded_paths
-    scan_base = _compute_scan_base(expanded_paths)
-    queued_identities = _queued_identities(expanded_paths, scan_base) if fix else {}
-
-    ignored_set: frozenset[str] = (
-        _build_gitignore_set([_ignore_path(path) for path in expanded_paths], scan_base)
-        if not include_gitignore
-        else frozenset()
+    session = ScanSession(
+        cli_preset=preset,
+        include_gitignore=include_gitignore,
+        policy_cache=policy_cache if policy_cache is not None else {},
     )
 
-    def _should_skip(p: Path) -> bool:
-        if ignore_patterns and _is_ignored(p, ignore_patterns):
-            return True
-        return str(p.resolve()) in ignored_set
+    norm_paths, initially_ignored, scan_base, queued_identities, should_skip = _build_initial_ignored_and_base(
+        expanded_paths, fix=fix, include_gitignore=include_gitignore
+    )
 
-    # A move can remove a queued directory's original SKILL.md probe or change a symlink target.
-    initially_ignored.update(index for index, path in enumerate(expanded_paths) if _should_skip(_ignore_path(path)))
     all_results: FileResults = {}
     all_fixes: list[AppliedFix] = []
     collected_sources = _CollectedSources()
-    # Folders --fix renamed during this run (old -> new). Paths queued under an old folder follow it.
     moved_folders: dict[Path, Path] = {}
     folder_identities: dict[Path, Path] = {}
-    for index in range(len(expanded_paths)):
+
+    for index in range(len(norm_paths)):
         path = _follow_moved_folders(
-            expanded_paths[index], moved_folders, queued_identities.get(expanded_paths[index]), folder_identities
+            norm_paths[index], moved_folders, queued_identities.get(norm_paths[index]), folder_identities
         )
-        # The gitignore set was built from the paths as discovered, before any folder moved;
-        # a rebased path is asked again because its new spelling may match other ignore rules.
-        if index in initially_ignored or _should_skip(_ignore_path(path)):
+        if index in initially_ignored or should_skip(_ignore_path(path)):
             continue
         if (
             not include_gitignore
-            and path != expanded_paths[index]
+            and path != norm_paths[index]
             and scan_base is not None
-            # The scan base may itself lie under a renamed folder; git needs a directory that exists.
             and _build_gitignore_set(
                 [_ignore_path(path)],
                 _follow_moved_folders(scan_base, moved_folders, queued_identities.get(scan_base), folder_identities),
@@ -1199,7 +1192,9 @@ def collect_validation_results(
             all_results[path] = [("platform", violations_to_result(violations))]
         else:
             was_dir = path.is_dir()
-            path_run = _validate_path_with_fix_record(validate_single_path, path, check=check, fix=fix, verbose=verbose)
+            path_run = _validate_path_with_fix_record(
+                validate_single_path, path, check=check, fix=fix, verbose=verbose, session=session
+            )
             all_fixes.extend(path_run.fixes)
             if fix:
                 collected_sources.add_fixes(all_fixes, len(all_fixes) - len(path_run.fixes))
@@ -1229,19 +1224,7 @@ def collect_validation_results(
                 else:
                     all_results[file_path] = list(validator_results)
 
-    from .scan_session import ScanSession  # noqa: PLC0415
-    from .validators.cross_skill import evaluate_cross_skill_checks  # noqa: PLC0415
-
-    evaluate_cross_skill_checks(
-        all_results,
-        session=ScanSession(
-            cli_preset=preset,
-            include_gitignore=include_gitignore,
-            policy_cache=policy_cache if policy_cache is not None else {},
-        ),
-        platform_override=platform_override,
-        adapters=adapters,
-    )
+    evaluate_cross_skill_checks(all_results, session=session, platform_override=platform_override, adapters=adapters)
     _coalesce_command_map_names(all_results)
     _coalesce_sk010_issues(all_results)
     _coalesce_file_read_errors(all_results)
@@ -1448,7 +1431,13 @@ def _coalesce_command_map_names(results: FileResults) -> None:
 
 
 def _validate_path_with_fix_record(
-    validate_single_path: ValidateSinglePathFn, path: Path, *, check: bool, fix: bool, verbose: bool
+    validate_single_path: ValidateSinglePathFn,
+    path: Path,
+    *,
+    check: bool,
+    fix: bool,
+    verbose: bool,
+    session: ScanSession | None = None,
 ) -> CheckRun:
     """Collect one path's results and the mutations from that validation only.
 
@@ -1456,7 +1445,11 @@ def _validate_path_with_fix_record(
         The new results and fixes, separate from previously collected findings.
     """
     fixes: list[AppliedFix] = []
-    results = validate_single_path(path, check=check, fix=fix, verbose=verbose, fixes_out=fixes)
+    results = (
+        validate_single_path(path, check=check, fix=fix, verbose=verbose, session=session, fixes_out=fixes)
+        if session is not None
+        else validate_single_path(path, check=check, fix=fix, verbose=verbose, fixes_out=fixes)
+    )
     return CheckRun(results=results, fixes=fixes)
 
 

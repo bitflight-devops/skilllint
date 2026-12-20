@@ -19,7 +19,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 from io import StringIO, TextIOWrapper
 from pathlib import Path, PurePath
@@ -123,6 +123,7 @@ from skilllint.scan_runtime import (
     report_results,
     run_validation_loop,
 )
+from skilllint.scan_session import ScanSession
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD
 from skilllint.validators.claude_skill_body import ClaudeSkillBodyValidator
 from skilllint.validators.content import (
@@ -681,6 +682,7 @@ def _collect_validator_results(
     config_root: Path | None,
     ignore_config: IgnoreConfig,
     policy: ValidationPolicy | None = None,
+    session: ScanSession | None = None,
     raw_codes_out: set[str] | None = None,
 ) -> list[tuple[str, ValidationResult]]:
     """Run each validator and collect results, applying ignore filtering.
@@ -706,22 +708,27 @@ def _collect_validator_results(
     seen_fm002_paths: set[str] = set()
     for validator in validators:
         name = type(validator).__name__
-        if policy is not None and isinstance(
-            validator, (ComplexityValidator, AsSeriesValidator, MarkdownProseValidator, PluginSourceBudgetValidator)
-        ):
+        if isinstance(validator, (MarkdownProseValidator, PluginSourceBudgetValidator)):
+            result = (
+                validator.validate(path, policy, session=session)
+                if session is not None
+                else validator.validate(path, policy)
+            )
+        elif policy is not None and isinstance(validator, (ComplexityValidator, AsSeriesValidator)):
             result = validator.validate(path, policy)
         else:
             result = validator.validate(path)
         if name == "PluginRegistrationValidator":
             result = _without_duplicate_plugin_errors(result, reported_plugin_structure_counts)
         result = _deduplicate_fm002_result(result, seen_fm002_paths)
-        if policy is not None and policy.severity:
-            result = _remap_result_severity(result, policy.severity)
         if raw_codes_out is not None:
             raw_codes_out.update(str(i.code) for i in (*result.errors, *result.warnings, *result.info))
-        # A mapped command name is authored in an external manifest, which can
-        # have its own config even when the checked Markdown source has none.
-        result = _filter_result_by_ignore(result, path, config_root, ignore_config)
+        if session is not None:
+            result = session.apply_policy(result, path)
+        else:
+            if policy is not None and policy.severity:
+                result = _remap_result_severity(result, policy.severity)
+            result = _filter_result_by_ignore(result, path, config_root, ignore_config)
         if name == "PluginStructureValidator":
             for issue in (*result.errors, *result.warnings, *result.info):
                 str(issue.code)
@@ -753,6 +760,7 @@ def validate_single_path(
     verbose: bool,
     per_run_cache: dict[str, tuple[IgnoreConfig, Path | None]] | None = None,
     per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
+    session: ScanSession | None = None,
     fixes_out: list[AppliedFix] | None = None,
     platform: str | None = None,
     preset: PresetName | None = None,
@@ -809,6 +817,7 @@ def validate_single_path(
         fix=fix,
         per_run_cache=per_run_cache,
         per_run_policy_cache=per_run_policy_cache,
+        session=session,
         fixes_out=fixes_out,
         platform=platform,
         preset=preset,
@@ -822,6 +831,7 @@ def _validate_selected_path(
     fix: bool,
     per_run_cache: dict[str, tuple[IgnoreConfig, Path | None]] | None = None,
     per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
+    session: ScanSession | None = None,
     fixes_out: list[AppliedFix] | None = None,
     platform: str | None = None,
     preset: PresetName | None = None,
@@ -835,13 +845,13 @@ def _validate_selected_path(
     Returns:
         Results grouped under the final path after any authorized fixes.
     """
-    cache: dict[str, tuple[IgnoreConfig, Path | None]] = per_run_cache if per_run_cache is not None else {}
-    ignore_config, config_root = _resolve_ignore_config(path, cache)
-    policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = (
-        per_run_policy_cache if per_run_policy_cache is not None else {}
+    active_session = session or ScanSession(
+        cli_preset=preset,
+        policy_cache=per_run_policy_cache if per_run_policy_cache is not None else {},
+        ignore_cache=per_run_cache if per_run_cache is not None else {},
     )
-    policy, _policy_root = _resolve_policy(path, policy_cache)
-    policy = merge_cli_preset(replace(policy, ignore=ignore_config), preset)
+    ignore_config, config_root = active_session.ignore_config_for(path)
+    policy = active_session.policy_for(path)
 
     # raw_codes carries every issue code found before ignore filtering, so the
     # --fix gate below sees suppressed findings too (ignore = suppress
@@ -853,6 +863,7 @@ def _validate_selected_path(
         config_root=config_root,
         ignore_config=ignore_config,
         policy=policy,
+        session=active_session,
         raw_codes_out=raw_codes if fix else None,
     )
 
@@ -872,19 +883,18 @@ def _validate_selected_path(
             if str(outcome.path) != str(path):
                 # A config inside a moved folder moved with it; resolve again from the new location.
                 path = outcome.path
-                ignore_config, config_root = _resolve_ignore_config(path, cache)
-                policy, _policy_root = _resolve_policy(path, policy_cache)
-                policy = merge_cli_preset(
-                    ValidationPolicy(
-                        policy.thresholds, policy.severity, ignore_config, preset=policy.preset, enable=policy.enable
-                    ),
-                    preset,
-                )
+                ignore_config, config_root = active_session.ignore_config_for(path)
+                policy = active_session.policy_for(path)
 
             # Re-validate after fixes, at the path the file has now
             if outcome.applied:
                 validator_results = _collect_validator_results(
-                    validators, path, config_root=config_root, ignore_config=ignore_config, policy=policy
+                    validators,
+                    path,
+                    config_root=config_root,
+                    ignore_config=ignore_config,
+                    policy=policy,
+                    session=active_session,
                 )
 
     return {path: validator_results}
@@ -1094,6 +1104,7 @@ def validate_unfiltered_path(
     adapters: dict[str, PlatformAdapter],
     per_run_cache: dict[str, tuple[IgnoreConfig, Path | None]] | None = None,
     per_run_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
+    session: ScanSession | None = None,
     fixes_out: list[AppliedFix] | None = None,
     sourced_seen: set[str] | None = None,
     preset: PresetName | None = None,
@@ -1118,6 +1129,7 @@ def validate_unfiltered_path(
             verbose=verbose,
             per_run_cache=ignore_cache,
             per_run_policy_cache=policy_cache,
+            session=session,
             fixes_out=fixes_out,
             platform=fix_platform,
             preset=preset,
@@ -1728,7 +1740,14 @@ def main(
         sourced_seen: set[str] = set()
 
         def _validate_with_cache(
-            p: Path, *, check: bool, fix: bool, verbose: bool, fixes_out: list[AppliedFix] | None = None
+            p: Path,
+            *,
+            check: bool,
+            fix: bool,
+            verbose: bool,
+            fixes_out: list[AppliedFix] | None = None,
+            session: ScanSession | None = None,
+            **_ignored: object,
         ) -> FileResults:
             # The validators and rules for one path each parse its frontmatter; share those parses.
             with shared_yaml_parses():
@@ -1740,6 +1759,7 @@ def main(
                     verbose=verbose,
                     per_run_cache=per_run_cache,
                     per_run_policy_cache=per_run_policy_cache,
+                    session=session,
                     fixes_out=fixes_out,
                     sourced_seen=sourced_seen if not fix else None,
                     preset=preset,
