@@ -184,6 +184,9 @@ def test_validate_rule_doc_rejects_leaked_python_sections_rst_and_markers() -> N
     checks = {v.check for v in validate_rule_doc(dirty)}
     assert {"legacy-marker", "stub-boilerplate", "leaked-python-section", "rst-backticks"} <= checks
 
+    ctrl = _make_entry(_valid_docstring(extra="\x07"))
+    assert {v.check for v in validate_rule_doc(ctrl)} == {"control-characters"}
+
 
 def test_validate_rule_doc_enforces_authority_client_behavior_and_openai_links() -> None:
     auth_entry = _make_entry(

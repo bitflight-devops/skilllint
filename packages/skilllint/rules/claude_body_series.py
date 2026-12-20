@@ -60,10 +60,10 @@ def injected_commands(content: str, body_start: int = 0) -> Iterator[InjectedCom
     },
 )
 def check_cb001(content: str, path: Path, *, body_start: int = 0, shell: str | None = None) -> list[ValidationIssue]:
-    """## CB001 — Forbidden literal character in an injected command
+    r"""## CB001 — Forbidden literal character in an injected command
 
     ## What it does
-    Checks inline (`!`...``) and fenced (` ```! `) injected shell commands
+    Checks inline (`!command`) and fenced (` ```! `) injected shell commands
     for raw control characters other than tab or newline, and for PowerShell-only
     refused characters (`U+FEFF`, `U+180E`) when `shell="powershell"`.
 
@@ -73,8 +73,10 @@ def check_cb001(content: str, path: Path, *, body_start: int = 0, shell: str | N
     the model.
 
     ## Example
-    ```markdown
-    !`echo "hello\u0007"`
+    Generate an inline injected command containing a literal ASCII BEL (`\x07`):
+
+    ```python
+    skill_md = '---\nname: my-skill\ndescription: Use for status checks.\n---\n\n!`echo "hello\x07"`\n'
     ```
 
     Use instead:

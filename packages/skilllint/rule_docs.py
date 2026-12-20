@@ -39,6 +39,7 @@ _RST_BACKTICKS_RE = re.compile(r"``[^`\n]+``")
 _STUB_BOILERPLATE = "Always an empty list."
 _USE_INSTEAD_RE = re.compile(r"^\s*Use instead:\s*$", re.MULTILINE)
 _MIN_PAIR_EXAMPLE_BLOCKS = 2
+_ASCII_PRINTABLE_MIN = 32
 
 _REQUIRED_SECTIONS_DEFAULT: tuple[str, ...] = ("What it does", "Why is this bad?", "Example")
 _REQUIRED_SECTIONS_TOKEN_COUNT: tuple[str, ...] = ("What it does", "Why it matters", "Example")
@@ -172,6 +173,14 @@ def _check_hygiene(rule_id: str, raw_doc: str, non_fenced_lines: list[str]) -> l
                 rule_id,
                 "stub-boilerplate",
                 "Remove internal 'Always an empty list.' boilerplate from user-facing rule docstring",
+            )
+        )
+    if any(ord(ch) < _ASCII_PRINTABLE_MIN and ch not in "\n\t" for ch in raw_doc):
+        violations.append(
+            RuleDocViolation(
+                rule_id,
+                "control-characters",
+                'Rule docstring must not contain raw ASCII control bytes (use a raw docstring r"""...""")',
             )
         )
     for line in non_fenced_lines:
