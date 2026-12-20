@@ -535,13 +535,13 @@ def check_nr002(content: str, path: Path) -> list[ValidationIssue]:
 
     ## Example
     ```markdown
-    Run `/my-plugin:../secret-skill` to continue.
+    Skill(command: "my-plugin:../secret-skill")
     ```
 
     Use instead:
 
     ```markdown
-    Run `/my-plugin:valid-skill` to continue.
+    Skill(command: "my-plugin:valid-skill")
     ```
 
     ## References
