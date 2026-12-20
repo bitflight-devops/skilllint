@@ -19,7 +19,7 @@ import typer
 from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
-from .adapters import PlatformAdapter, PluginLayout, matches_file
+from .adapters import ALL_RULE_SERIES, PlatformAdapter, PluginLayout, matches_file
 from .boundary.component_references import (
     CommandReference,
     ComponentKind,
@@ -30,6 +30,8 @@ from .boundary.component_references import (
 from .claude_command_context import plugin_command_context, plugin_command_subtree_paths, registered_plugin_skill
 from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
+from .frontmatter_yaml import parse_skill_md
+from .models import ValidationResult
 from .plugin_layouts import (
     _adapter_plugin_layouts,
     _is_bare_plugin_manifest,
@@ -39,6 +41,7 @@ from .plugin_layouts import (
     find_link_scope_plugin_dir,  # noqa: F401
     find_marketplace_dir,  # noqa: F401
     find_plugin_dir,
+    find_plugin_root_for_layouts,
     has_plugin_manifest,  # noqa: F401
     is_plugin_layout_root,
     resolve_claude_manifest_targets,  # noqa: F401

@@ -574,7 +574,7 @@ _SIBLING_OVERLAP_THRESHOLD: float = 0.50
 # cross-skill disambiguation checks (SK011/SK012) apply.
 _MIN_COLLECTION_SKILLS = 2
 
-_CLAUSE_SPLIT_RE = re.compile(r"(?<=[.;!\n])\s+")
+_CLAUSE_SPLIT_RE = re.compile(r"(?:(?<=[.;!])\s+|\s*\n\s*)")
 _TAIL_NEGATIVE_RE = re.compile(r"(?:,|;)\s*not\s+[^.;!\n]*", re.IGNORECASE)
 _UNIGRAM_TOKEN_RE = re.compile(r"[a-z0-9]+")
 
