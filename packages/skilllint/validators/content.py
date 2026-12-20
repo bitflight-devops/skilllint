@@ -285,9 +285,9 @@ class MarkdownProseValidator:
     """Validate Markdown prose paragraphs for mid-sentence hard wraps (SK010)."""
 
     def __init__(self, file_type: FileType | None = None, platform: str | None = None) -> None:
-        """Initialize prose validator scoped by file type and optional platform."""
+        """Initialize prose validator scoped by file type."""
+        del platform
         self.file_type = file_type
-        self.platform = platform.replace("_", "-") if platform is not None else None
 
     @staticmethod
     def _plugin_root_for(path: Path) -> Path:
@@ -300,39 +300,60 @@ class MarkdownProseValidator:
         return path.parent
 
     @staticmethod
-    def _reference_targets(base_dir: Path) -> list[tuple[Path, str]]:
-        refs_dir = base_dir / "references"
-        if not refs_dir.is_dir():
-            return []
-        candidates = [
-            ref_path
-            for ref_path in _glob_excluding(refs_dir, "**/*.md")
-            if not ref_path.is_symlink() and ref_path.is_file()
-        ]
-        if not candidates:
-            return []
-        ignore_patterns = _load_ignore_patterns()
-        gitignored = _build_gitignore_set(candidates, base_dir)
-        targets: list[tuple[Path, str]] = []
-        for ref_path in candidates:
-            if str(ref_path.resolve()) in gitignored or (ignore_patterns and _is_ignored(ref_path, ignore_patterns)):
-                continue
-            targets.append((ref_path, ref_path.relative_to(base_dir).as_posix()))
-        return sorted(targets, key=operator.itemgetter(1))
+    def _has_nested_policy_config(refs_dir: Path) -> bool:
+        return (refs_dir / ".skilllint.json").is_file() or any(refs_dir.rglob(".skilllint.json"))
 
-    def _collect_targets(self, path: Path) -> list[tuple[Path, str]]:
+    def _collect_enabled_targets(
+        self, path: Path, policy: ValidationPolicy | None, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]]
+    ) -> list[tuple[Path, str]]:
         detected = self.file_type if self.file_type is not None else FileType.detect_file_type(path)
+        primary_enabled = is_rule_enabled("SK010", policy)
+
+        if detected == FileType.REFERENCE or (
+            detected not in {FileType.SKILL, FileType.PLUGIN}
+            and path.name != "SKILL.md"
+            and path.is_file()
+            and path.suffix.lower() == ".md"
+        ):
+            if primary_enabled and path.is_file() and not path.is_symlink():
+                return [(path, path.name)]
+            return []
+
+        targets: list[tuple[Path, str]] = []
+        base_dir: Path | None = None
         if detected == FileType.SKILL or path.name == "SKILL.md":
-            targets: list[tuple[Path, str]] = []
-            if path.is_file() and not path.is_symlink():
+            if primary_enabled and path.is_file() and not path.is_symlink():
                 targets.append((path, path.name))
-            targets.extend(self._reference_targets(path.parent))
-            return targets
-        if detected == FileType.REFERENCE or (path.is_file() and path.suffix.lower() == ".md"):
-            return [(path, path.name)] if path.is_file() and not path.is_symlink() else []
-        if detected == FileType.PLUGIN:
-            return self._reference_targets(self._plugin_root_for(path))
-        return []
+            base_dir = path.parent
+        elif detected == FileType.PLUGIN:
+            base_dir = self._plugin_root_for(path)
+
+        if (
+            base_dir is not None
+            and (refs_dir := base_dir / "references").is_dir()
+            and (primary_enabled or self._has_nested_policy_config(refs_dir))
+        ):
+            candidates = [
+                ref_path
+                for ref_path in _glob_excluding(refs_dir, "**/*.md")
+                if not ref_path.is_symlink() and ref_path.is_file()
+            ]
+            enabled_candidates = [
+                ref_path
+                for ref_path in candidates
+                if is_rule_enabled("SK010", self._policy_for_target(ref_path, path, policy, policy_cache))
+            ]
+            if enabled_candidates:
+                ignore_patterns = _load_ignore_patterns()
+                gitignored = _build_gitignore_set(enabled_candidates, base_dir)
+                ref_targets = [
+                    (ref_path, ref_path.relative_to(base_dir).as_posix())
+                    for ref_path in enabled_candidates
+                    if str(ref_path.resolve()) not in gitignored
+                    and not (ignore_patterns and _is_ignored(ref_path, ignore_patterns))
+                ]
+                targets.extend(sorted(ref_targets, key=operator.itemgetter(1)))
+        return targets
 
     @staticmethod
     def _policy_for_target(
@@ -363,10 +384,7 @@ class MarkdownProseValidator:
         """Validate SKILL.md, references/*.md, or plugin-root references/*.md for SK010."""
         warnings: list[ValidationIssue] = []
         policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = {}
-        for target_path, field_name in self._collect_targets(path):
-            target_policy = self._policy_for_target(target_path, path, policy, policy_cache)
-            if not is_rule_enabled("SK010", target_policy):
-                continue
+        for target_path, field_name in self._collect_enabled_targets(path, policy, policy_cache):
             try:
                 content = target_path.read_text(encoding="utf-8")
             except (OSError, UnicodeError):
