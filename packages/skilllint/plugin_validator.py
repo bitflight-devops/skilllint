@@ -1281,6 +1281,8 @@ def _skill_md_violations(path: Path, *, policy_cache: dict[str, tuple[Validation
         AS findings for adapters that consume the portable skills contract.
     """
     frontmatter_data, body_lines, _yaml_err, _colon_fields = parse_skill_md(path)
+    if frontmatter_data is None:
+        return []
     violations: list[dict] = []
 
     policy, policy_root = _resolve_policy(path, policy_cache)

@@ -87,6 +87,15 @@ class TestCheckSk011AndSk012Unit:
         assert "primary trigger" not in strip_negative_clauses(desc_a).lower()
         assert positive_trigger_jaccard(desc_a, desc_b) < _SIBLING_OVERLAP_THRESHOLD
 
+        # Inline exclusion preceded by positive trigger preserves the positive prefix
+        assert (
+            positive_trigger_jaccard(
+                "Use when deploying Kubernetes manifests, but do not use for database migrations.",
+                "Use when deploying Kubernetes manifests.",
+            )
+            >= 0.80
+        )
+
         profiles = [
             SkillDescriptionProfile("auth-scan", tmp_path / "a.md", desc_a),
             SkillDescriptionProfile("db-check", tmp_path / "b.md", desc_b),

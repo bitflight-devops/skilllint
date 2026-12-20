@@ -414,6 +414,32 @@ class TestMarkdownProseValidatorAndPresetCli:
             items = [json.loads(line) for line in res.stdout.splitlines() if line.startswith("{")]
             assert [item["field"] for item in items if item.get("code") == "SK010"] == ["references/arch.md"]
 
+    def test_leading_thematic_break_without_closing_frontmatter_is_checked_for_sk010(self, tmp_path: Path) -> None:
+        # A reference file starting with '---' thematic break and no closing '---'
+        # must still be checked for SK010 prose wrapping.
+        from skilllint.rules.sk_series import check_sk010
+
+        content = "---\n\nThis is a long prose paragraph that wraps mid-sentence across multiple lines\nand should definitely trigger SK010.\n"
+        target = tmp_path / "reference.md"
+        target.write_text(content)
+        issues = check_sk010(content, target)
+        assert any(i.code == "SK010" for i in issues)
+
+    def test_symlinked_reference_directory_is_excluded_from_git_check_ignore(self, tmp_path: Path) -> None:
+        from skilllint.validators.content import MarkdownProseValidator
+
+        skill_dir = tmp_path / "skill"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text("---\nname: skill\ndescription: test\n---\n# Skill\n")
+        external_refs = tmp_path / "external_refs"
+        external_refs.mkdir()
+        (external_refs / "guide.md").write_text("Long line.\n")
+        (skill_dir / "references").symlink_to(external_refs, target_is_directory=True)
+
+        # Must not raise GitCommandError or crash on external symlinked refs dir
+        res = MarkdownProseValidator().validate(skill_dir / "SKILL.md")
+        assert res.passed
+
     def test_sk010_remapped_to_info_coalesces_across_root_skill_and_plugin(self, tmp_path: Path) -> None:
         plugin_dir = tmp_path / "demo"
         (plugin_dir / ".codex-plugin").mkdir(parents=True)

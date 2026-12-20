@@ -22,7 +22,15 @@ from skilllint.limits import MAX_SOURCE_FILE_BYTES
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.plugin_layouts import has_plugin_manifest, resolve_claude_manifest_targets, resolve_plugin_root
 from skilllint.plugin_source_tree import enumerate_plugin_source_files
-from skilllint.policy import IgnoreConfig, ValidationPolicy, _is_suppressed, _resolve_ignore_config, is_rule_enabled
+from skilllint.policy import (
+    IgnoreConfig,
+    ValidationPolicy,
+    _is_suppressed,
+    _resolve_ignore_config,
+    _resolve_policy,
+    is_rule_enabled,
+    merge_cli_preset,
+)
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.claude_manifest_commands import check_claude_manifest_commands
 from skilllint.rules.lk_series import check_lk004
@@ -672,14 +680,34 @@ class PluginSourceBudgetValidator:
 
         entries = enumerate_plugin_source_files(plugin_root)
         errors = check_plugin_markdown_utf8(entries)
+        warnings: list[ValidationIssue] = []
         info: list[ValidationIssue] = []
-        if is_rule_enabled("PL008", policy):
-            max_bytes = (
-                policy.thresholds.get("PL008", MAX_SOURCE_FILE_BYTES) if policy is not None else MAX_SOURCE_FILE_BYTES
-            )
-            info = check_pl008(entries, max_source_bytes=max_bytes)
+        file_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = {}
 
-        return ValidationResult(passed=not errors, errors=errors, warnings=[], info=info)
+        for entry in entries:
+            # When caller passes an explicit in-memory policy, respect it over disk defaults
+            if policy is not None and (policy.enable or policy.thresholds or policy.severity):
+                effective_entry_policy = policy
+            else:
+                entry_policy, _ = _resolve_policy(entry.path, file_policy_cache)
+                effective_entry_policy = merge_cli_preset(entry_policy, policy.cli_preset if policy is not None else None)
+            if not is_rule_enabled("PL008", effective_entry_policy):
+                continue
+            max_bytes = effective_entry_policy.thresholds.get("PL008", MAX_SOURCE_FILE_BYTES)
+            file_issues = check_pl008([entry], max_source_bytes=max_bytes)
+            if effective_entry_policy.severity:
+                configured_sev = effective_entry_policy.severity.get("PL008")
+                if configured_sev in {"error", "warning", "info"}:
+                    file_issues = [i.model_copy(update={"severity": configured_sev}) for i in file_issues]
+            for issue in file_issues:
+                if issue.severity == "error":
+                    errors.append(issue)
+                elif issue.severity == "warning":
+                    warnings.append(issue)
+                else:
+                    info.append(issue)
+
+        return ValidationResult(passed=not errors, errors=errors, warnings=warnings, info=info)
 
     def can_fix(self) -> bool:
         """Return False; encoding and oversized-file remediation require author judgement."""
