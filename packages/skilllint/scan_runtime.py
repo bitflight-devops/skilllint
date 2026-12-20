@@ -19,7 +19,7 @@ import typer
 from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
-from .adapters import PlatformAdapter, PluginLayout, matches_file
+from .adapters import ALL_RULE_SERIES, PlatformAdapter, PluginLayout, matches_file
 from .boundary.component_references import (
     CommandReference,
     ComponentKind,
@@ -30,6 +30,8 @@ from .boundary.component_references import (
 from .claude_command_context import plugin_command_context, plugin_command_subtree_paths, registered_plugin_skill
 from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
+from .frontmatter_yaml import parse_skill_md
+from .models import ValidationResult
 from .plugin_layouts import (
     _adapter_plugin_layouts,
     _is_bare_plugin_manifest,
@@ -39,18 +41,28 @@ from .plugin_layouts import (
     find_link_scope_plugin_dir,  # noqa: F401
     find_marketplace_dir,  # noqa: F401
     find_plugin_dir,
+    find_plugin_root_for_layouts,
     has_plugin_manifest,  # noqa: F401
     is_plugin_layout_root,
     resolve_claude_manifest_targets,  # noqa: F401
     resolve_plugin_root,  # noqa: F401
 )
 from .plugin_manifest import _load_plugin_json
+from .policy import (
+    PresetName,
+    ValidationPolicy,
+    _is_suppressed,
+    _resolve_ignore_config,
+    _resolve_policy,
+    is_rule_enabled,
+    merge_cli_preset,
+)
 from .reporting import CIReporter, ConsoleReporter, FileResults, Reporter
 
 if TYPE_CHECKING:
     from rich.console import Console
 
-    from .models import AppliedFix, ValidationIssue, ValidationResult
+    from .models import AppliedFix, ValidationIssue
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -1119,6 +1131,8 @@ def collect_validation_results(
     violations_to_result: ViolationsToResultFn,
     adapters: dict[str, PlatformAdapter],
     include_gitignore: bool = False,
+    preset: PresetName | None = None,
+    policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
 ) -> CheckRun:
     """Validate every path that is not ignored and gather the results.
 
@@ -1226,11 +1240,164 @@ def collect_validation_results(
                 else:
                     all_results[file_path] = list(validator_results)
 
+    _evaluate_cross_skill_checks(
+        all_results, platform_override=platform_override, adapters=adapters, preset=preset, policy_cache=policy_cache
+    )
     _coalesce_command_map_names(all_results)
     _coalesce_sk010_issues(all_results)
     _coalesce_file_read_errors(all_results)
     _coalesce_pl008_issues(all_results)
     return CheckRun(results=all_results, fixes=all_fixes)
+
+
+@dataclass(frozen=True, slots=True)
+class _ParsedSkillCollectionItem:
+    result_key: Path
+    skill_md_path: Path
+    frontmatter: dict[str, object]
+    name: str
+    description: str
+    disable_model_invocation: bool
+
+
+def _skill_collection_key(skill_md_path: Path) -> str:
+    abs_skill = Path(os.path.normpath(skill_md_path.absolute()))
+    plugin_root = find_plugin_root_for_layouts(abs_skill, _layout_manifest_paths())
+    if plugin_root is not None:
+        return os.path.normpath(plugin_root.absolute())
+    return os.path.normpath(abs_skill.parent.parent.absolute())
+
+
+def _finalize_cross_skill_issue(issue: ValidationIssue, configured: dict[str, str]) -> ValidationIssue:
+    updates: dict[str, str] = {}
+    if issue.platform is None:
+        updates["platform"] = "agentskills"
+    override = configured.get(str(issue.code))
+    if override in {"warning", "info"} and override != issue.severity:
+        updates["severity"] = override
+    return issue.model_copy(update=updates) if updates else issue
+
+
+def _collect_skill_collections(results: FileResults) -> dict[str, list[_ParsedSkillCollectionItem]]:
+    collections: dict[str, list[_ParsedSkillCollectionItem]] = {}
+    seen_skill_files: set[str] = set()
+    for result_key in results:
+        skill_md_path = _ignore_path(result_key)
+        if skill_md_path.name != "SKILL.md" or not skill_md_path.is_file() or skill_md_path.is_symlink():
+            continue
+        norm_skill = os.path.normpath(skill_md_path.absolute())
+        if norm_skill in seen_skill_files:
+            continue
+        seen_skill_files.add(norm_skill)
+        frontmatter, _body, yaml_err, _colon_fields = parse_skill_md(skill_md_path)
+        if yaml_err is not None or not frontmatter:
+            continue
+        name = str(frontmatter.get("name") or skill_md_path.parent.name)
+        desc_val = frontmatter.get("description")
+        description = desc_val if isinstance(desc_val, str) else ""
+        collections.setdefault(_skill_collection_key(skill_md_path), []).append(
+            _ParsedSkillCollectionItem(
+                result_key=result_key,
+                skill_md_path=skill_md_path,
+                frontmatter=frontmatter,
+                name=name,
+                description=description,
+                disable_model_invocation=frontmatter.get("disable-model-invocation") is True,
+            )
+        )
+    return collections
+
+
+def _apply_collection_cross_skill_results(
+    results: FileResults,
+    active: list[_ParsedSkillCollectionItem],
+    *,
+    preset: PresetName | None,
+    policy_cache: dict[str, tuple[ValidationPolicy, Path | None]],
+    ignore_cache: dict[str, tuple[dict[str, list[str]], Path | None]],
+) -> None:
+    from .rules.sk_series import SkillDescriptionProfile, check_sk011, check_sk012  # noqa: PLC0415
+
+    profiles = [
+        SkillDescriptionProfile(
+            name=item.name, path=item.skill_md_path, description=item.description, disable_model_invocation=False
+        )
+        for item in active
+    ]
+    sk012_by_path = check_sk012(profiles)
+    for item in active:
+        target_policy, _ = _resolve_policy(item.skill_md_path, policy_cache)
+        effective_policy = merge_cli_preset(target_policy, preset)
+        ignore_config, config_root = _resolve_ignore_config(item.skill_md_path, ignore_cache)
+        candidates: list[ValidationIssue] = []
+        if is_rule_enabled("SK011", effective_policy) and not (
+            config_root is not None and _is_suppressed(ignore_config, item.skill_md_path, config_root, "SK011")
+        ):
+            candidates.extend(check_sk011(item.frontmatter, item.skill_md_path, sibling_count=len(active)))
+        if is_rule_enabled("SK012", effective_policy) and not (
+            config_root is not None and _is_suppressed(ignore_config, item.skill_md_path, config_root, "SK012")
+        ):
+            candidates.extend(sk012_by_path.get(item.skill_md_path, ()))
+        if not candidates:
+            continue
+        remapped = [_finalize_cross_skill_issue(issue, effective_policy.severity) for issue in candidates]
+        errors = [issue for issue in remapped if issue.severity == "error"]
+        warnings = [issue for issue in remapped if issue.severity == "warning"]
+        info = [issue for issue in remapped if issue.severity == "info"]
+        results[item.result_key].append((
+            "cross_skill",
+            ValidationResult(passed=not errors, errors=errors, warnings=warnings, info=info),
+        ))
+
+
+def _any_cross_skill_rule_enabled(
+    results: FileResults, *, preset: PresetName | None, policy_cache: dict[str, tuple[ValidationPolicy, Path | None]]
+) -> bool:
+    for result_key in results:
+        skill_md_path = _ignore_path(result_key)
+        if skill_md_path.name != "SKILL.md" or not skill_md_path.is_file() or skill_md_path.is_symlink():
+            continue
+        target_policy, _ = _resolve_policy(skill_md_path, policy_cache)
+        effective_policy = merge_cli_preset(target_policy, preset)
+        if is_rule_enabled("SK011", effective_policy) or is_rule_enabled("SK012", effective_policy):
+            return True
+    return False
+
+
+def _evaluate_cross_skill_checks(
+    results: FileResults,
+    *,
+    platform_override: str | None,
+    adapters: dict[str, PlatformAdapter],
+    preset: PresetName | None,
+    policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None,
+) -> None:
+    """Evaluate collection-level SK011/SK012 once per multi-skill plugin or skills/ group."""
+    if platform_override is not None:
+        adapter = adapters.get(platform_override)
+        if adapter is not None:
+            series = adapter.applicable_rules()
+            if "SK" not in series and ALL_RULE_SERIES not in series:
+                return
+
+    active_policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] = (
+        policy_cache if policy_cache is not None else {}
+    )
+    if not _any_cross_skill_rule_enabled(results, preset=preset, policy_cache=active_policy_cache):
+        return
+
+    from .rules.sk_series import _MIN_COLLECTION_SKILLS  # noqa: PLC0415
+
+    collections = _collect_skill_collections(results)
+    ignore_cache: dict[str, tuple[dict[str, list[str]], Path | None]] = {}
+
+    for items in collections.values():
+        active = [item for item in items if not item.disable_model_invocation and bool(item.description.strip())]
+        if len(active) < _MIN_COLLECTION_SKILLS:
+            continue
+        _apply_collection_cross_skill_results(
+            results, active, preset=preset, policy_cache=active_policy_cache, ignore_cache=ignore_cache
+        )
 
 
 def _pl008_identity(issue: ValidationIssue, fallback_path: Path) -> str | None:
@@ -1962,6 +2129,8 @@ def run_validation_loop(
     adapters: dict[str, PlatformAdapter],
     record_console: Console | None = None,
     include_gitignore: bool = False,
+    preset: PresetName | None = None,
+    policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
 ) -> NoReturn:
     """Execute the validation loop, report results, and exit.
 
@@ -2000,6 +2169,8 @@ def run_validation_loop(
         violations_to_result=violations_to_result,
         adapters=adapters,
         include_gitignore=include_gitignore,
+        preset=preset,
+        policy_cache=policy_cache,
     )
     failed = report_results(
         run,

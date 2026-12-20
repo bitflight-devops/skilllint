@@ -240,6 +240,88 @@
         "uv.lock",
         "yarn.lock"
       ]
+    },
+    "SK011.negative_exclusion_patterns": {
+      "rule_code": "SK011",
+      "description": "Regex matching explicit negative-exclusion phrases in multi-skill descriptions",
+      "rationale": "No upstream specification requires negative-trigger exclusions in skill descriptions; SK011 treats explicit exclusion clauses as an advisory portability opinion in multi-skill collections.",
+      "constraint": "_NEGATIVE_EXCLUSION_PATTERNS matches negative-trigger exclusion clauses",
+      "references": [
+        "packages/skilllint/rules/sk_series.py: _NEGATIVE_EXCLUSION_PATTERNS"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/rules/sk_series.py",
+        "symbol": "_NEGATIVE_EXCLUSION_PATTERNS",
+        "source_type": "python_constant"
+      },
+      "expected_value": "(?:\\bdo\\s+not\\s+(?:use|trigger|invoke|run|call|apply|perform)\\b|\\bdon'?t\\s+(?:use|trigger|invoke|run|call|apply|perform)\\b|\\bnever\\s+(?:use|trigger|invoke)\\b|\\bavoid\\s+(?:using|triggering|invoking|when)\\b|\\bnot\\s+(?:intended\\s+)?for\\b|\\bnot\\s+meant\\s+for\\b|,\\s*not\\s+[a-z]|\\binstead\\s+of\\b|\\buse\\s+[a-z0-9-]+\\s+instead\\b|\\buse\\s+their\\s+own\\s+workflows?\\b)"
+    },
+    "SK012.description_stopwords": {
+      "rule_code": "SK012",
+      "description": "Stopword set excluded before computing positive-trigger unigram Jaccard similarity",
+      "rationale": "Function words and generic trigger verbs inflate pairwise overlap across unrelated skills without reflecting shared domain triggers.",
+      "constraint": "_DESCRIPTION_STOPWORDS removes English and skill-boilerplate function words",
+      "references": [
+        "packages/skilllint/rules/sk_series.py: _DESCRIPTION_STOPWORDS"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/rules/sk_series.py",
+        "symbol": "_DESCRIPTION_STOPWORDS",
+        "source_type": "python_constant"
+      },
+      "expected_value": [
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "do",
+        "does",
+        "dont",
+        "for",
+        "from",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "not",
+        "of",
+        "on",
+        "only",
+        "or",
+        "skill",
+        "skills",
+        "that",
+        "the",
+        "this",
+        "to",
+        "use",
+        "used",
+        "using",
+        "when",
+        "with",
+        "you",
+        "your"
+      ]
+    },
+    "SK012.sibling_overlap_threshold": {
+      "rule_code": "SK012",
+      "description": "Minimum positive-trigger unigram Jaccard similarity (0.50) flagging overlapping sibling skills",
+      "rationale": "Calibrated against public multi-skill corpora after stripping negative-exclusion clauses so disambiguated phase skills stay below threshold while overlapping descriptions surface.",
+      "constraint": "_SIBLING_OVERLAP_THRESHOLD = 0.50",
+      "references": [
+        "packages/skilllint/rules/sk_series.py: _SIBLING_OVERLAP_THRESHOLD"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/rules/sk_series.py",
+        "symbol": "_SIBLING_OVERLAP_THRESHOLD",
+        "source_type": "python_constant"
+      },
+      "expected_value": 0.5
     }
   }
 }
