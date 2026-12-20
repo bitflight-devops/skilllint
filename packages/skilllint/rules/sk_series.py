@@ -257,11 +257,11 @@ def check_sk005(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     # opinion with no upstream source, so violations must not carry a vendor origin.
 )
 def check_sk006(frontmatter: dict[str, object], path: Path, file_type: str) -> list[ValidationIssue]:
-    """## SK006 — Skill body exceeds token warning threshold
+    r"""## SK006 — Skill body exceeds token warning threshold
 
     ## What it does
     Warns when a `SKILL.md` body exceeds the configured token warning threshold
-    (default: 1500 tokens).
+    (default: 4,400 tokens).
 
     ## Why is this bad?
     Oversized skill bodies consume context window budget on every activation
@@ -269,13 +269,11 @@ def check_sk006(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     into `references/` keeps the primary skill prompt lean.
 
     ## Example
-    ```markdown
-    ---
-    name: big-skill
-    description: Use when working with big-skill workflows.
-    ---
+    Generate a `SKILL.md` whose body exceeds 4,400 tokens:
 
-    <!-- 2,000+ tokens of inline reference tables and examples -->
+    ```python
+    body = "Detailed reference documentation and workflow steps. " * 700  # > 4,400 tokens
+    skill_md = "---\\nname: big-skill\\ndescription: Use when working with big-skill workflows.\\n---\\n\\n" + body
     ```
 
     Use instead:
@@ -307,11 +305,11 @@ def check_sk006(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     # opinion with no upstream source, so violations must not carry a vendor origin.
 )
 def check_sk007(frontmatter: dict[str, object], path: Path, file_type: str) -> list[ValidationIssue]:
-    """## SK007 — Skill body exceeds token error threshold
+    r"""## SK007 — Skill body exceeds token error threshold
 
     ## What it does
     Errors when a `SKILL.md` body exceeds the configured hard token error
-    threshold (default: 4000 tokens).
+    threshold (default: 8,800 tokens).
 
     ## Why is this bad?
     Loading a multi-thousand-token skill body into active context risks
@@ -319,13 +317,14 @@ def check_sk007(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     results.
 
     ## Example
-    ```markdown
-    ---
-    name: monolith-skill
-    description: Use when handling any backend, frontend, or database task.
-    ---
+    Generate a `SKILL.md` whose body exceeds 8,800 tokens:
 
-    <!-- 5,000+ tokens covering multiple unrelated domains -->
+    ```python
+    body = "Multi-domain workflow instructions and embedded examples. " * 1400  # > 8,800 tokens
+    skill_md = (
+        "---\\nname: monolith-skill\\ndescription: Use when handling any backend, frontend, or database task.\\n---\\n\\n"
+        + body
+    )
     ```
 
     Use instead:

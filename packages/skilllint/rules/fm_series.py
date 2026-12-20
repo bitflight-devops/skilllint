@@ -206,7 +206,8 @@ def check_fm002(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     ```yaml
     ---
     name: my-skill
-    description: Foo: bar
+    description: "Unterminated quoted description
+    metadata: {invalid: [unclosed
     ---
     ```
 
@@ -215,7 +216,9 @@ def check_fm002(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     ```yaml
     ---
     name: my-skill
-    description: "Foo: bar"
+    description: "Valid quoted description"
+    metadata:
+      owner: platform
     ---
     ```
 
