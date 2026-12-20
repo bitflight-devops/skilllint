@@ -121,13 +121,13 @@ def check_cx002(content: str, schema: dict[str, object]) -> list[ValidationIssue
 
     ## Example
     ```python
-    prefix_rule(pattern="*.py", owner="backend-team")
+    prefix_rule(pattern=["git", "status"], owner="backend-team")
     ```
 
     Use instead:
 
     ```python
-    prefix_rule(pattern="*.py", decision="allow")
+    prefix_rule(pattern=["git", "status"], decision="allow")
     ```
 
     ## References

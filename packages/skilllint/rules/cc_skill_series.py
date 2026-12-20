@@ -625,7 +625,7 @@ def check_cc004(
     authority={"origin": "code.claude.com", "reference": _SKILLS_URL + "#skill-descriptions-are-cut-short"},
 )
 def check_cc005(data: dict[str, YamlValue], body: str) -> list[ValidationIssue]:
-    """## CC005 — Skill text exceeds Claude Code's default listing cap
+    r"""## CC005 — Skill text exceeds Claude Code's default listing cap
 
     ## What it does
     Checks whether the combined length of `description` (or the fallback first
@@ -638,11 +638,11 @@ def check_cc005(data: dict[str, YamlValue], body: str) -> list[ValidationIssue]:
     the end of the text.
 
     ## Example
-    ```yaml
-    ---
-    name: my-skill
-    description: "..." # 1600 characters total across description + when_to_use
-    ---
+    Generate a `SKILL.md` whose `description` exceeds 1536 characters:
+
+    ```python
+    long_desc = "Use this skill for automated checks. " * 45  # 1,665 chars (> 1,536)
+    skill_md = "\\n".join(["---", "name: my-skill", f"description: {long_desc!r}", "---"])
     ```
 
     Use instead:

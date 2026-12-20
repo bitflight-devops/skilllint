@@ -137,18 +137,21 @@ def check_pr001(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
     """## PR001 — Capability exists but not explicitly registered
 
     ## What it does
-    Checks for skill, agent, or command files on disk inside a plugin directory
-    that are not listed in `plugin.json`.
+    Checks for agent or command files on disk inside a plugin directory when
+    `agents` or `commands` is explicitly declared in `plugin.json` without
+    listing those files (for example, `agents/` contains `reviewer.md` while
+    `"agents": []`).
 
     ## Why is this bad?
-    Unregistered capabilities may not be discovered or loaded consistently when
-    the plugin is installed.
+    Declaring `agents` or `commands` in `plugin.json` overrides default
+    directory auto-discovery, so omitted files on disk are ignored when the
+    plugin is loaded.
 
     ## Example
     ```json
     {
       "name": "my-plugin",
-      "skills": []
+      "agents": []
     }
     ```
 
@@ -157,7 +160,7 @@ def check_pr001(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
     ```json
     {
       "name": "my-plugin",
-      "skills": ["./skills/my-skill"]
+      "agents": ["./agents/reviewer.md"]
     }
     ```
 

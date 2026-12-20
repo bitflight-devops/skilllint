@@ -57,13 +57,18 @@ def check_cu001(frontmatter: dict[str, object], mdc_schema: dict[str, object]) -
 
     ## What it does
     Checks that `.mdc` rule frontmatter includes every field marked as
-    required in the Cursor provider schema.
+    required in the Cursor provider schema (`file_types.mdc.required`). Under
+    the bundled Cursor schema (`schemas/cursor/v1.json`), `required` is
+    currently `[]` so CU001 does not fire unless a custom schema specifies
+    required keys.
 
     ## Why is this bad?
-    Missing required frontmatter fields prevent Cursor from loading or
-    attaching the `.mdc` rule reliably.
+    When a Cursor schema marks frontmatter keys as required, omitting them
+    prevents Cursor from loading or attaching the `.mdc` rule reliably.
 
     ## Example
+    With a schema declaring `required: ["description", "alwaysApply"]`:
+
     ```yaml
     ---
     globs: "**/*.ts"
