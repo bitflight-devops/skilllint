@@ -267,7 +267,7 @@ def _local_markdown_links(content: str, origin: Path, skill_root: Path) -> set[P
     },
 )
 def check_pd004(path: Path) -> list[ValidationIssue]:
-    """## PD004 — Recommend keeping SKILL.md under 500 lines
+    r"""## PD004 — Recommend keeping SKILL.md under 500 lines
 
     ## What it does
     Checks whether `SKILL.md` exceeds 500 lines.
@@ -277,14 +277,22 @@ def check_pd004(path: Path) -> list[ValidationIssue]:
     every skill invocation instead of loading details on demand.
 
     ## Example
-    ```markdown
-    <!-- SKILL.md with 650 lines of inline API reference -->
+    Generate a `SKILL.md` with 500 or more lines:
+
+    ```python
+    lines = ["---", "name: my-skill", "description: Use when querying the API.", "---"]
+    lines.extend(f"- Step {i}" for i in range(1, 510))
+    skill_md = "\n".join(lines)
     ```
 
     Use instead:
 
     ```markdown
-    <!-- SKILL.md under 500 lines, linking to references/api.md -->
+    ---
+    name: my-skill
+    description: Use when querying the API.
+    ---
+
     See [API reference](references/api.md) for full details.
     ```
 
@@ -320,7 +328,7 @@ def check_pd004(path: Path) -> list[ValidationIssue]:
     },
 )
 def check_pd005(path: Path) -> list[ValidationIssue]:
-    """## PD005 — Recommend a contents section for linked references over 100 lines
+    r"""## PD005 — Recommend a contents section for linked references over 100 lines
 
     ## What it does
     Checks whether linked Markdown files under `references/` that exceed 100
@@ -331,11 +339,11 @@ def check_pd005(path: Path) -> list[ValidationIssue]:
     to scan and jump directly to the relevant section.
 
     ## Example
-    ```markdown
-    # API Reference
+    With `SKILL.md` linking to `[API](references/api.md)` where `references/api.md`
+    has over 100 lines and no `Contents` / `Table of Contents` section:
 
-    ## Authentication
-    ... (150 lines) ...
+    ```python
+    ref_md = "# API Reference\n\n## Authentication\n" + ("\nDetails.\n" * 60)
     ```
 
     Use instead:
@@ -347,7 +355,7 @@ def check_pd005(path: Path) -> list[ValidationIssue]:
     - [Authentication](#authentication)
 
     ## Authentication
-    ... (150 lines) ...
+    ...
     ```
 
     ## References

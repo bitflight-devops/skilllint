@@ -323,8 +323,9 @@ def check_pl001(claude_output: str) -> list[ValidationIssue]:
 
     Use instead:
 
+    Add `my-plugin/.claude-plugin/plugin.json`:
+
     ```json
-    // my-plugin/.claude-plugin/plugin.json
     {
       "name": "my-plugin",
       "version": "1.0.0"

@@ -642,7 +642,7 @@ def check_cc005(data: dict[str, YamlValue], body: str) -> list[ValidationIssue]:
 
     ```python
     long_desc = "Use this skill for automated checks. " * 45  # 1,665 chars (> 1,536)
-    skill_md = "\\n".join(["---", "name: my-skill", f"description: {long_desc!r}", "---"])
+    skill_md = "\n".join(["---", "name: my-skill", f"description: {long_desc!r}", "---"])
     ```
 
     Use instead:

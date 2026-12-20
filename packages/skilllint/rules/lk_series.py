@@ -510,21 +510,31 @@ def check_lk004(content: str, path: Path, plugin_root: Path) -> list[ValidationI
 
     ## What it does
     Checks relative links inside a plugin that resolve outside the plugin root
-    directory (for example via `../` traversal).
+    directory (for example via `../` traversal), as well as relative links in
+    `agents/*.md` or `commands/*.md` that omit `${CLAUDE_PLUGIN_ROOT}` and
+    resolve against the user's project root instead of the plugin.
 
     ## Why is this bad?
     Claude Code copies plugins into a cache directory on installation, so links
-    pointing outside the plugin root dangle at runtime.
+    escaping the plugin root—or bare relative links inside agent/command
+    bodies—dangle at runtime.
 
     ## Example
+    In `skills/my-skill/SKILL.md` (escaping plugin root) or `agents/reviewer.md`
+    (bare relative link):
+
     ```markdown
-    See [shared helper](../../shared/helper.md) for details.
+    See [shared helper](../../shared/helper.md) or [notes](references/notes.md).
     ```
 
     Use instead:
 
     ```markdown
-    See [shared helper](references/helper.md) for details.
+    <!-- Inside skills/my-skill/SKILL.md -->
+    See [shared helper](references/helper.md).
+
+    <!-- Inside agents/reviewer.md or commands/run.md -->
+    See [notes](${CLAUDE_PLUGIN_ROOT}/references/notes.md).
     ```
 
     ## References

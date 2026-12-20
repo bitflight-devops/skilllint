@@ -273,7 +273,7 @@ def check_sk006(frontmatter: dict[str, object], path: Path, file_type: str) -> l
 
     ```python
     body = "Detailed reference documentation and workflow steps. " * 700  # > 4,400 tokens
-    skill_md = "---\\nname: big-skill\\ndescription: Use when working with big-skill workflows.\\n---\\n\\n" + body
+    skill_md = "---\nname: big-skill\ndescription: Use when working with big-skill workflows.\n---\n\n" + body
     ```
 
     Use instead:
@@ -322,7 +322,7 @@ def check_sk007(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     ```python
     body = "Multi-domain workflow instructions and embedded examples. " * 1400  # > 8,800 tokens
     skill_md = (
-        "---\\nname: monolith-skill\\ndescription: Use when handling any backend, frontend, or database task.\\n---\\n\\n"
+        "---\nname: monolith-skill\ndescription: Use when handling any backend, frontend, or database task.\n---\n\n"
         + body
     )
     ```
