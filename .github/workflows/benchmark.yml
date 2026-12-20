@@ -328,7 +328,7 @@ jobs:
         run: uv python install 3.12
 
       - name: Install dependencies
-        run: uv sync --locked
+        run: ./scripts/install_precompiled.sh
 
       - name: Drop OS page cache (import benchmark)
         run: echo 3 | sudo tee /proc/sys/vm/drop_caches || true
@@ -370,11 +370,14 @@ jobs:
             echo "ref=" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Preserve bench_import.py before base-ref checkout
+      - name: Preserve bench_import.py and install_precompiled.sh before base-ref checkout
         if: steps.base_ref_import.outputs.ref != ''
         run: |
           if [ -f scripts/bench_import.py ]; then
             cp scripts/bench_import.py /tmp/bench_import.py
+          fi
+          if [ -f scripts/install_precompiled.sh ]; then
+            cp scripts/install_precompiled.sh /tmp/install_precompiled.sh
           fi
 
       - name: Checkout base ref for import comparison
@@ -387,7 +390,7 @@ jobs:
 
       - name: Reinstall dependencies for base ref
         if: steps.base_ref_import.outputs.ref != ''
-        run: uv sync --locked
+        run: /tmp/install_precompiled.sh
 
       - name: Drop OS page cache (base import benchmark)
         if: steps.base_ref_import.outputs.ref != ''
