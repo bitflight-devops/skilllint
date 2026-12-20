@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797739570067,
+  "lastUpdate": 1797806997741,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -1007,6 +1007,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 52.116,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "jamie@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "b21fc387abeebfc46b55448ea6d3dfb3ee7b3aaa",
+          "message": "feat(rules): standardize Ruff-style rule documentation and enforcement (#412)\n\n* feat(rules): standardize Ruff-style rule documentation and enforcement\n\n* style(rule-docs): apply ruff lint and format fixes\n\n* docs(rules): fix PR001, CX002, CU001, and CC005 examples from review\n\n* docs(rules): align SK006, SK007, and FM002 examples with runtime\n\n* docs(rules): fix SK006/SK007/CC005 raw strings, LK004, PD004/PD005, and PL001 examples\n\n* docs(rules): include .mcp.json prerequisite in AG002 and AS008 examples\n\n* fix(rules): remove raw BEL byte from CB001 docstring and guard control chars\n\n* docs(rules): use verified FM005 and FM006 examples\n\n* docs(rules): use Skill(command:) syntax in NR002 example",
+          "timestamp": "2026-12-20T22:42:23Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/b21fc387abeebfc46b55448ea6d3dfb3ee7b3aaa"
+        },
+        "date": 1797806997026,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 19747.238,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 20012.381,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 20484.694,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 50.019,
             "unit": "files/s"
           }
         ]
