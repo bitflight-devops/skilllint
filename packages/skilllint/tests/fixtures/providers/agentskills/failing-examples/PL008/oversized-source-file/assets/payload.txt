@@ -1,0 +1,1 @@
+This fixture asset intentionally exceeds the 100-byte test threshold configured in .claude-plugin/validator.json so PL008 fires without committing a large binary blob to the repository.

@@ -111,38 +111,30 @@ def _check_disclosure_dir(path: Path, dir_name: str, code: str) -> list[Validati
 def check_pd001(path: Path) -> list[ValidationIssue]:
     """## PD001 — No references/ directory found
 
-    The skill directory does not contain a ``references/`` subdirectory.
-    A ``references/`` directory provides supporting documentation, external
-    links, and background material that readers can explore on demand without
-    cluttering the main ``SKILL.md``.
+    ## What it does
+    Checks whether a skill directory contains a `references/` subdirectory.
 
-    This is an informational notice, not an error.  Missing the directory does
-    not prevent the skill from functioning; it is a recommendation for better
-    content organisation.
+    ## Why is this bad?
+    Moving detailed documentation into `references/` keeps `SKILL.md` focused
+    and supports progressive disclosure.
 
-    **Source:** ``ProgressiveDisclosureValidator`` in ``validators/rule_series.py`` —
-    calls this rule, which checks for the presence of ``references/`` under the skill directory.
-
-    **Fix:** Create a ``references/`` directory and populate it with supporting
-    documentation:
-
-    ```
+    ## Example
+    ```text
     my-skill/
-      SKILL.md
-      references/
-        background.md
-        external-links.md
+    └── SKILL.md
     ```
 
-    Args:
-        path: Skill directory, or a file inside it (a file resolves to its
-            parent directory).
+    Use instead:
 
-    Returns:
-        A single info issue when ``references/`` is missing; empty when it exists or
-        when the resolved directory is not a skill directory.
+    ```text
+    my-skill/
+    ├── SKILL.md
+    └── references/
+        └── guide.md
+    ```
 
-    <!-- examples: PD001 -->
+    ## References
+    - [Agent Skills Specification: references/](https://agentskills.io/specification.md#references)
     """
     return _check_disclosure_dir(path, "references", "PD001")
 
@@ -162,43 +154,30 @@ def check_pd001(path: Path) -> list[ValidationIssue]:
 def check_pd002(path: Path) -> list[ValidationIssue]:
     """## PD002 — No assets/ directory found
 
-    The skill directory does not contain an ``assets/`` subdirectory.
-    An ``assets/`` directory holds static resources — templates (document
-    templates, configuration templates), images (diagrams, examples), and
-    data files (lookup tables, schemas) — that the skill's content can
-    reference without embedding them in ``SKILL.md``.
+    ## What it does
+    Checks whether a skill directory contains an `assets/` subdirectory.
 
-    This is an informational notice, not an error.  Missing the directory does
-    not prevent the skill from functioning; it is a recommendation for better
-    content organisation.
+    ## Why is this bad?
+    Storing static templates, images, and data files in `assets/` keeps
+    `SKILL.md` concise and follows the Agent Skills layout.
 
-    **Source:** `agentskills.io/specification.md` — the "Progressive
-    disclosure" section documents ``assets/`` alongside ``references/`` and
-    ``scripts/`` as the three optional subdirectories; verified via
-    `skilllint docs fetch` against the cached spec, which describes
-    ``assets/`` as containing "Templates ... Images ... Data files". See
-    https://agentskills.io/specification.md#assets
-
-    **Fix:** Create an ``assets/`` directory and populate it with static
-    resources:
-
-    ```
+    ## Example
+    ```text
     my-skill/
-      SKILL.md
-      assets/
-        template.docx
-        diagram.png
+    └── SKILL.md
     ```
 
-    Args:
-        path: Skill directory, or a file inside it (a file resolves to its
-            parent directory).
+    Use instead:
 
-    Returns:
-        A single info issue when ``assets/`` is missing; empty when it exists or
-        when the resolved directory is not a skill directory.
+    ```text
+    my-skill/
+    ├── SKILL.md
+    └── assets/
+        └── template.yaml
+    ```
 
-    <!-- examples: PD002 -->
+    ## References
+    - [Agent Skills Specification: assets/](https://agentskills.io/specification.md#assets)
     """
     return _check_disclosure_dir(path, "assets", "PD002")
 
@@ -218,37 +197,30 @@ def check_pd002(path: Path) -> list[ValidationIssue]:
 def check_pd003(path: Path) -> list[ValidationIssue]:
     """## PD003 — No scripts/ directory found
 
-    The skill directory does not contain a ``scripts/`` subdirectory.
-    A ``scripts/`` directory holds helper scripts, automation utilities, and
-    supporting code referenced or used by the skill.
+    ## What it does
+    Checks whether a skill directory contains a `scripts/` subdirectory.
 
-    This is an informational notice, not an error.  Missing the directory does
-    not prevent the skill from functioning; it is a recommendation for better
-    content organisation.
+    ## Why is this bad?
+    Placing executable helpers in `scripts/` separates runnable code from
+    instructions in `SKILL.md`.
 
-    **Source:** ``ProgressiveDisclosureValidator`` in ``validators/rule_series.py`` —
-    calls this rule, which checks for the presence of ``scripts/`` under the skill directory.
-
-    **Fix:** Create a ``scripts/`` directory and populate it with helper
-    scripts:
-
-    ```
+    ## Example
+    ```text
     my-skill/
-      SKILL.md
-      scripts/
-        setup.sh
-        run-example.py
+    └── SKILL.md
     ```
 
-    Args:
-        path: Skill directory, or a file inside it (a file resolves to its
-            parent directory).
+    Use instead:
 
-    Returns:
-        A single info issue when ``scripts/`` is missing; empty when it exists or
-        when the resolved directory is not a skill directory.
+    ```text
+    my-skill/
+    ├── SKILL.md
+    └── scripts/
+        └── run.py
+    ```
 
-    <!-- examples: PD003 -->
+    ## References
+    - [Agent Skills Specification: scripts/](https://agentskills.io/specification.md#scripts)
     """
     return _check_disclosure_dir(path, "scripts", "PD003")
 
@@ -295,10 +267,29 @@ def _local_markdown_links(content: str, origin: Path, skill_root: Path) -> set[P
     },
 )
 def check_pd004(path: Path) -> list[ValidationIssue]:
-    """PD004 — Recommend keeping SKILL.md under 500 lines.
+    """## PD004 — Recommend keeping SKILL.md under 500 lines
 
-    This sourced authoring recommendation is independent of the token-count
-    lint thresholds and never asserts that the harness refuses the skill.
+    ## What it does
+    Checks whether `SKILL.md` exceeds 500 lines.
+
+    ## Why is this bad?
+    Oversized `SKILL.md` files consume excessive context window budget on
+    every skill invocation instead of loading details on demand.
+
+    ## Example
+    ```markdown
+    <!-- SKILL.md with 650 lines of inline API reference -->
+    ```
+
+    Use instead:
+
+    ```markdown
+    <!-- SKILL.md under 500 lines, linking to references/api.md -->
+    See [API reference](references/api.md) for full details.
+    ```
+
+    ## References
+    - [Claude Code Skills: Add supporting files](https://code.claude.com/docs/en/skills.md#add-supporting-files)
     """
     source = path / "SKILL.md" if path.is_dir() else path
     if source.name != "SKILL.md" or (content := _read_markdown(source)) is None:
@@ -329,11 +320,38 @@ def check_pd004(path: Path) -> list[ValidationIssue]:
     },
 )
 def check_pd005(path: Path) -> list[ValidationIssue]:
-    """PD005 — Recommend a contents section for linked references over 100 lines.
+    """## PD005 — Recommend a contents section for linked references over 100 lines
 
-    Detection recognizes a contents/TOC heading or a list of same-document
-    anchor links. Other authoring styles may be intentional; this is info.
-    Only directly linked Markdown files inside the skill are inspected.
+    ## What it does
+    Checks whether linked Markdown files under `references/` that exceed 100
+    lines include a table of contents or contents heading.
+
+    ## Why is this bad?
+    Long reference files without a contents section make it harder for agents
+    to scan and jump directly to the relevant section.
+
+    ## Example
+    ```markdown
+    # API Reference
+
+    ## Authentication
+    ... (150 lines) ...
+    ```
+
+    Use instead:
+
+    ```markdown
+    # API Reference
+
+    ## Contents
+    - [Authentication](#authentication)
+
+    ## Authentication
+    ... (150 lines) ...
+    ```
+
+    ## References
+    - [Agent Skills Best Practices: Structure longer reference files with a table of contents](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-a-table-of-contents)
     """
     source = path / "SKILL.md" if path.is_dir() else path
     if source.name != "SKILL.md" or (content := _read_markdown(source)) is None:
@@ -371,11 +389,31 @@ def check_pd005(path: Path) -> list[ValidationIssue]:
     authority={"origin": "agentskills.io", "reference": "https://agentskills.io/specification.md#file-references"},
 )
 def check_pd006(path: Path) -> list[ValidationIssue]:
-    """PD006 — Recommend linking nested references directly from SKILL.md.
+    """## PD006 — Recommend linking nested references directly from SKILL.md
 
-    Inspect one additional hop of existing, skill-local Markdown links. A
-    reference already linked by SKILL.md, or a backlink, needs no finding.
-    This does not claim arbitrary shell paths or external resources are broken.
+    ## What it does
+    Checks for Markdown files in `references/` that are only reachable through
+    another reference file rather than linked directly from `SKILL.md`.
+
+    ## Why is this bad?
+    Deeply nested reference chains may be missed by agents that only inspect
+    links one level deep from `SKILL.md`.
+
+    ## Example
+    ```markdown
+    <!-- SKILL.md links to references/a.md, which links to references/b.md -->
+    See [Guide A](references/a.md).
+    ```
+
+    Use instead:
+
+    ```markdown
+    <!-- SKILL.md links directly to both reference files -->
+    See [Guide A](references/a.md) and [Guide B](references/b.md).
+    ```
+
+    ## References
+    - [Agent Skills Specification: File references](https://agentskills.io/specification.md#file-references)
     """
     source = path / "SKILL.md" if path.is_dir() else path
     if source.name != "SKILL.md" or (content := _read_markdown(source)) is None:

@@ -136,6 +136,13 @@ repos:
         # legitimate exclusion (deliberately-broken fixtures, which are non-Python
         # anyway) and applies to every hook including this one.
 
+      - id: check-rule-docs
+        name: Validate Ruff-style rule documentation contract
+        entry: uv run -q python scripts/check_rule_docs.py
+        language: system
+        files: ^packages/skilllint/(rules/.*\.py|rule_registry\.py|rule_docs\.py|policy\.py)$
+        pass_filenames: false
+
       - id: enable-rerere
         name: Enable git rerere (auto-replay conflict resolutions)
         entry: bash -c 'git config rerere.enabled true && git config rerere.autoupdate true'

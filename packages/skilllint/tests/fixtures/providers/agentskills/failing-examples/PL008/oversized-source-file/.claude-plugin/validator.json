@@ -1,0 +1,6 @@
+{
+  "enable": ["PL008"],
+  "thresholds": {
+    "PL008": 100
+  }
+}

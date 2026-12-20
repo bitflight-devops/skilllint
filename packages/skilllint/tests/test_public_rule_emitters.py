@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from typer.testing import CliRunner
 
 
-_STUB_MARKER: Final = "Always an empty list."
 _PUBLIC_EMITTER_INVENTORY: Final[dict[str, str]] = {
     "FM002": "fixture:unclosed-brace",
     "FM003": "fixture:no-frontmatter",
@@ -30,7 +29,7 @@ _REMOVED_STUB_CODES: Final[frozenset[str]] = frozenset({"PR003", "PR004", "SK009
 
 
 def _stub_codes() -> set[str]:
-    return {code for code, entry in RULE_REGISTRY.items() if _STUB_MARKER in entry.docstring}
+    return {code for code, entry in RULE_REGISTRY.items() if entry.registration_only}
 
 
 def _fixture_case(rule_id: str, variant_name: str) -> FixtureCase:

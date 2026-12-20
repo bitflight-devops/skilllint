@@ -445,49 +445,25 @@ def _has_path_traversal(component: str) -> bool:
 def check_nr001(content: str, path: Path) -> list[ValidationIssue]:
     """## NR001 — Namespace reference target does not exist
 
-    A namespace-qualified reference in the file body points to a skill, agent,
-    or command that cannot be resolved on the filesystem.  This rule fires
-    when any of the following patterns cannot be resolved:
+    ## What it does
+    Checks namespace-qualified references (`Skill(command: "plugin:name")`,
+    `Task(agent="plugin:name")`, `@plugin:name`, `/plugin:name`) against the
+    plugins root directory and reports targets that do not exist.
 
-    - ``Skill(command: "plugin:skill-name")``
-    - ``Skill(skill="plugin:skill-name")``
-    - ``Task(agent="plugin:agent-name")``
-    - ``@plugin:agent-name`` (prose agent references)
-    - ``/plugin:skill-name`` (slash command references)
+    ## Why is this bad?
+    Dangling namespace references fail at runtime when an agent or user
+    attempts to invoke the missing skill, agent, or command.
 
-    Resolution fails when:
-
-    - The plugin directory corresponding to the namespace prefix does not
-      exist under the plugins root (no directory whose ``plugin.json`` declares
-      ``"name": "<prefix>"``).
-    - The referenced skill, agent, or command file cannot be found within
-      the resolved plugin directory.
-
-    References carrying a path-traversal sequence are owned by NR002 and are
-    skipped here, so a single reference never emits both codes.  The
-    unreadable-file case is emitted by ``NamespaceReferenceValidator`` because
-    it is an I/O failure rather than a reference finding.
-
-    **Fix:** Ensure the referenced target exists at the expected path.  For
-    a skill reference ``plugin:my-skill``, create the skill file at one of:
-
-    ```
-    plugins / plugin / skills / my - skill / SKILL.md
-    plugins / plugin / skills / {category} / my - skill / SKILL.md
+    ## Example
+    ```markdown
+    Run `Skill(command: "my-plugin:nonexistent-skill")` to continue.
     ```
 
-    Or correct the namespace prefix to match an existing plugin directory.
+    Use instead:
 
-    Args:
-        content: Full file content, including any YAML frontmatter.
-        path: Path to the file being validated; used to locate the enclosing
-            ``plugins/`` root and resolve reference targets.
-
-    Returns:
-        One issue per unresolvable namespace reference; empty when every
-        reference resolves or the file is outside a plugins tree.
-
-    <!-- examples: NR001 -->
+    ```markdown
+    Run `Skill(command: "my-plugin:existing-skill")` to continue.
+    ```
     """
     scoped = _scoped_references(content, path)
     if scoped is None:
@@ -549,60 +525,27 @@ def check_nr001(content: str, path: Path) -> list[ValidationIssue]:
 def check_nr002(content: str, path: Path) -> list[ValidationIssue]:
     r"""## NR002 — Namespace reference points outside plugin directory
 
-    A namespace reference's plugin prefix or target name contains a
-    path-traversal sequence (``..``) or a path separator (``/`` or ``\\``),
-    which would cause the resolved file path to escape the plugin directory
-    that owns the reference.
+    ## What it does
+    Checks namespace-qualified references for path-traversal sequences (`..`,
+    `/`, or `\`) in either the plugin namespace or component name.
 
-    **Source (`..` traversal):** ``code.claude.com/docs/en/plugins-reference``
-    — "Path traversal limitations": "Claude Code doesn't let a plugin
-    reference files outside its own directory. It rejects a component path
-    that resolves outside the plugin root, such as `../shared-utils`...".
-    See https://code.claude.com/docs/en/plugins-reference.md#path-traversal-limitations
+    ## Why is this bad?
+    Claude Code rejects component paths that resolve outside the plugin root
+    and disallows path separators in plugin namespace names.
 
-    **Source (`/` and `\\` separators):** the same doc's ``plugin init``
-    reference defines a plugin's ``<name>``: "Becomes the skill namespace
-    and the directory name under `~/.claude/skills/`, so it cannot contain
-    spaces or path separators." See
-    https://code.claude.com/docs/en/plugins-reference.md#plugin-init
-
-    The permissive ``Skill(...)`` / ``Task(...)`` regex patterns match
-    any quoted string (``[^"]+``), so the plugin and name components
-    can contain ``..``, ``/``, or ``\\`` even though those would never
-    appear in a well-formed namespace reference.  When either component
-    contains such a sequence, the reference is treated as escaping the
-    plugin boundary and NR002 is emitted.
-
-    Such references are considered invalid because the plugin boundary is a
-    security and portability constraint: each plugin is a self-contained unit
-    and should only reference files within its own directory tree.
-
-    **Fix:** Remove any path-traversal segments or path separators from
-    reference names.  References must resolve to files that live inside the
-    plugin directory they belong to:
-
-    ```yaml
-    # Problematic (traverses outside the plugin boundary)
-    # Skill(skill="plugin:../other-plugin/skill-name")
-
-    # Correct (stays within the declared plugin)
-    # Skill(skill="other-plugin:skill-name")
+    ## Example
+    ```markdown
+    Run `/my-plugin:../secret-skill` to continue.
     ```
 
-    Use the correct namespace prefix that maps to the plugin directory
-    where the target file actually lives.
+    Use instead:
 
-    Args:
-        content: Full file content, including any YAML frontmatter.
-        path: Path to the file being validated; used to confirm the file
-            lives inside a ``plugins/`` tree.
+    ```markdown
+    Run `/my-plugin:valid-skill` to continue.
+    ```
 
-    Returns:
-        One issue per reference containing a path-traversal sequence; empty
-        when every reference is well-formed or the file is outside a plugins
-        tree.
-
-    <!-- examples: NR002 -->
+    ## References
+    - [Claude Code Plugins Reference: Path traversal limitations](https://code.claude.com/docs/en/plugins-reference.md#path-traversal-limitations)
     """
     scoped = _scoped_references(content, path)
     if scoped is None:

@@ -96,7 +96,12 @@ public fixture/CLI evidence is emitter proof.
 ## Rules, ownership, severity, and provenance
 
 The `@skilllint_rule` decorator in `rule_registry.py` registers documentation,
-category, platform, severity, fixability, and optional authority metadata.
+category, platform, severity, fixability, registration-only status, and optional
+authority metadata. `rule_docs.py` owns parsing, validating, and rendering
+Ruff-style rule documentation (`## What it does`, `## Why is this bad?`,
+`## Example`, auto-derived `## Options` from `policy.py`, and
+`## Fixture examples` from `fixture_loader.py`) for both `skilllint rule` and
+`skilllint rule --json`.
 Product rule modules depend on these domain owners and must not import the
 legacy `plugin_validator.py` validation/CLI facade. The facade may import
 rules to assemble the runtime pipeline; reversing that dependency recreates

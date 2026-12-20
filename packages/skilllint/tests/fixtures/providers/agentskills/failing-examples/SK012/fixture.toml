@@ -1,0 +1,9 @@
+[fixture]
+rule_id = "SK012"
+tier = 1
+description = "Sibling skills share high positive-trigger overlap without mutual disambiguation"
+
+[[variants]]
+name = "overlapping-triggers"
+kind = "failing"
+expected_count = 2

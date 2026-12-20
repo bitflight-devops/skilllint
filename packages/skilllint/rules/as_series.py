@@ -139,25 +139,37 @@ def _make_violation(code: str, severity: str, message: str, fix: str | None = No
     authority={"origin": "agentskills.io", "reference": "/specification#skill-naming"},
 )
 def _check_as001(name: str | None) -> dict | None:
-    """AS001 — SKILL.md declares no name field.
+    """## AS001 — SKILL.md declares no name field
 
-    agentskills.io requires ``name`` on a SKILL.md. FM001 stays silent here
-    because Claude Code's own skills.md treats the field as optional and falls
-    back to the directory name, so ``SkillFrontmatter.name`` is declared
-    ``str | None``. AS001 is therefore the only signal that a skill is missing
-    its name under the AgentSkills specification.
+    ## What it does
+    Checks that a `SKILL.md` file declares a `name` field in its YAML
+    frontmatter.
 
-    Name *syntax* — casing, hyphens, length, and the directory match — is
-    FM010's, not AS001's. This rule asserts presence only.
+    ## Why is this bad?
+    The AgentSkills specification requires `name` on every `SKILL.md` so
+    skills have a stable, portable identifier across clients.
 
-    Args:
-        name: The skill name from frontmatter, or None if missing.
+    ## Example
+    ```yaml
+    ---
+    description: Analyze repository structure
+    ---
+    ```
 
-    Returns:
-        Violation dict when the name field is absent, None otherwise.
+    Use instead:
 
-    Fix:
-        Add a ``name`` field to the frontmatter, matching the skill directory.
+    ```yaml
+    ---
+    name: analyze-repo
+    description: Analyze repository structure
+    ---
+    ```
+
+    ## Fix
+    Add a `name` field to the frontmatter matching the skill directory.
+
+    ## References
+    - [AgentSkills Specification: Skill naming](https://agentskills.io/specification#skill-naming)
     """
     if name is None:
         return _make_violation("AS001", "error", "name field is missing")
@@ -207,26 +219,37 @@ def _extract_tools_list(path: pathlib.Path, field: str = "allowed-tools") -> lis
     authority={"origin": "agentskills.io", "reference": "/specification#tools-field"},
 )
 def _check_as008(tools: list[str], path: pathlib.Path) -> list[dict]:
-    """AS008 — MCP tool name references an unknown or incorrectly-cased server.
+    """## AS008 — MCP tool name references an unknown or incorrectly-cased server
 
-    Discovers available MCP server names from ``.mcp.json``, ``plugin.json``,
-    and agent frontmatter in the project context, then validates each
-    ``mcp__{server}__{tool}`` entry against the discovered set.
+    ## What it does
+    Discovers available MCP server names from `.mcp.json`, `plugin.json`, and
+    agent frontmatter in the project context, then validates each
+    `mcp__<server>__<tool>` entry in `allowed-tools` against the discovered set.
 
-    Three outcomes per tool:
+    ## Why is this bad?
+    An unknown or differently cased MCP server name fails to match the
+    configured server at runtime, causing `allowed-tools` grants to silently
+    miss.
 
-    - **Exact match** against a discovered server → no violation.
-    - **Case-insensitive match but case differs** (fuzzy match) → ERROR:
-      the server exists but is referenced with wrong casing.
-    - **No match** → WARNING: server not found in any config file; may be
-      an external server that end users must configure.
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    allowed-tools: mcp__github__create_issue
+    ---
+    ```
 
-    Args:
-        tools: List of tool name strings from the ``allowed-tools`` frontmatter field.
-        path: Path to the SKILL.md being validated.
+    Use instead:
 
-    Returns:
-        List of violation dicts — one per tool with a case mismatch or unknown server.
+    ```yaml
+    ---
+    name: my-skill
+    allowed-tools: mcp__GitHub__create_issue
+    ---
+    ```
+
+    ## References
+    - [AgentSkills Specification: Tools field](https://agentskills.io/specification#tools-field)
     """
     if not any(tool.startswith("mcp__") for tool in tools):
         return []
@@ -281,27 +304,34 @@ def _check_as008(tools: list[str], path: pathlib.Path) -> list[dict]:
     "AS006", severity="info", category="skill", authority={"origin": "agentskills.io", "reference": _AS006_EVALS_URL}
 )
 def _check_as006(path: pathlib.Path) -> dict | None:
-    """AS006 — No evaluation queries file found.
+    """## AS006 — No evaluation queries file found
 
-    Recommends adding evaluation queries to the skill directory to enable
-    automated quality assessment, either as a top-level ``eval_queries.json``
-    (or any ``*eval*.json``/``*queries*.json`` file) or as ``evals/evals.json``
-    — the layout documented by agentskills.io's evaluating-skills guide.
+    ## What it does
+    Checks whether a skill directory contains an evaluation queries file such
+    as `eval_queries.json`, `*eval*.json`, `*queries*.json`, or
+    `evals/evals.json`.
 
-    Args:
-        path: Path to the SKILL.md file being validated.
+    ## Why is this bad?
+    Without evaluation queries, skill triggering and output quality cannot be
+    regression-tested systematically.
 
-    Returns:
-        Violation dict if no eval file found, None otherwise.
+    ## Example
+    ```text
+    skills/my-skill/
+      SKILL.md
+    ```
 
-    Fix:
-        Create ``eval_queries.json`` (or ``evals/evals.json``) in the skill
-        directory with test queries in JSON format.
+    Use instead:
 
-    Note:
-        This is an informational message, not an error. Skills work
-        without evaluation queries, but they're recommended for quality
-        assurance.
+    ```text
+    skills/my-skill/
+      SKILL.md
+      evals/
+        evals.json
+    ```
+
+    ## References
+    - [AgentSkills: Designing test cases](https://agentskills.io/skill-creation/evaluating-skills.md#designing-test-cases)
     """
     parent = path.parent
 
@@ -410,44 +440,36 @@ def _count_levels_under_skills(path: pathlib.Path) -> int:
     authority={"origin": "anthropic.com", "reference": "https://docs.anthropic.com/en/docs/claude-code/skills"},
 )
 def _check_as009(path: pathlib.Path) -> dict | None:
-    """AS009 — Nested skill will not be auto-discovered.
+    """## AS009 — Nested skill will not be auto-discovered
 
-    Unlike its AS-series siblings (AS001, AS006, AS008), this rule is not
-    sourced from the agentskills.io specification — its ``authority`` above
-    cites Claude Code's own docs, and it describes a Claude Code auto-discovery
-    limitation. It is scoped to ``platforms=["claude-code"]`` instead of the
-    AS-series default of "applies to every platform" for that reason.
+    ## What it does
+    Checks whether a `SKILL.md` file inside a `skills/` directory is nested
+    more than one level deep without explicit registration in
+    `.claude-plugin/plugin.json`.
 
-    Scope of ``platforms=`` here: it affects only rule *listing* — it is what
-    makes ``skilllint rules --platform cursor``/``codex`` correctly omit
-    AS009. It has no effect on *enforcement*: ``skilllint check --platform
-    <any>`` still runs this check unconditionally on every SKILL.md, because
-    validator dispatch (``_get_validators_for_path`` in plugin_validator.py)
-    selects ``AsSeriesValidator`` by file type alone, never by platform. That
-    dispatch is pre-existing, deliberate architecture — unrelated to and
-    unchanged by this fix.
+    ## Why is this bad?
+    Claude Code only auto-discovers skills at `skills/<name>/SKILL.md`.
+    Deeper nesting (`skills/category/<name>/SKILL.md`) is silently ignored
+    unless registered in `plugin.json`.
 
-    Claude Code skills only support single-level namespacing. A SKILL.md must be
-    a direct child of the ``skills/`` directory (e.g., ``skills/my-skill/SKILL.md``).
-    If nested deeper (e.g., ``skills/category/my-skill/SKILL.md``), it will not be
-    auto-discovered at runtime.
+    ## Example
+    ```text
+    skills/
+      category/
+        my-skill/
+          SKILL.md
+    ```
 
-    In a plugin context (a ``plugin.json`` ancestor is present), the skill can be
-    registered manually via the ``skills`` array in ``plugin.json``. In a user or
-    project scope, the skill simply will not activate.
+    Use instead:
 
-    Note: ``commands/`` subdirectories are valid for namespacing and are not affected
-    by this rule.
+    ```text
+    skills/
+      my-skill/
+        SKILL.md
+    ```
 
-    Args:
-        path: Path to the SKILL.md file being validated.
-
-    Returns:
-        Violation dict if nested more than one level under skills/, None otherwise.
-
-    Fix:
-        Move the skill directory to ``skills/<skill-name>/SKILL.md``, or if inside
-        a plugin, add the path to the ``skills`` array in ``plugin.json``.
+    ## References
+    - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     """
     levels = _count_levels_under_skills(path)
     if levels <= 1 or _registered_skill(path):

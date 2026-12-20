@@ -83,10 +83,35 @@ def check_cc001(
 ) -> list[ValidationIssue]:
     """## CC001 — Invalid Claude Code skill or command metadata
 
-    Claude Code's fields are optional and have the shapes in its frontmatter
-    reference. Diagnose malformed authored values without implying that the
-    skill body cannot load. In particular, a non-map metadata value is dropped.
-    Unknown keys are checked separately as possible ignored spelling mistakes.
+    ## What it does
+    Checks that known Claude Code skill and command frontmatter fields match
+    the types and value shapes defined in Claude Code's frontmatter reference.
+
+    ## Why is this bad?
+    Malformed frontmatter values (such as a non-map `metadata` block or an
+    invalid `context` value) are silently dropped or rejected at load time,
+    causing expected skill options to have no effect.
+
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    metadata: "not-a-mapping"
+    ---
+    ```
+
+    Use instead:
+
+    ```yaml
+    ---
+    name: my-skill
+    metadata:
+      owner: platform
+    ---
+    ```
+
+    ## References
+    - [Claude Code skills frontmatter reference](https://code.claude.com/docs/en/skills.md#frontmatter-reference)
     """
     try:
         selected = profile or (ClaudeMetadataProfile.COMMAND if command else ClaudeMetadataProfile.SKILL)
@@ -360,18 +385,39 @@ def _command_name_issues(parts: tuple[str, ...], *, local: bool) -> list[Validat
 def check_cc002(data: dict[str, YamlValue], path: Path) -> list[ValidationIssue]:
     """## CC002 — Claude Code refuses a command name or sanitizes a skill name
 
-    Local skills reserve synced and the anthropic-skills namespace. Plugin
-    folders instead sanitize refused characters; refused frontmatter names are
-    ignored while the skill remains available under its fallback name. An
-    alias need not match the folder and is not constrained by AgentSkills'
-    lowercase/64-character packaging rules in this runtime profile.
+    ## What it does
+    Checks Claude Code skill and command names (frontmatter `name`, local
+    skill folder names, command filenames, and plugin command-map keys) for
+    refused characters, reserved namespaces (`synced`, `anthropic-skills`), or
+    names exceeding 256 UTF-16 code units.
 
-    Command files instead use their filename and subfolders, or a plugin
-    manifest source-map key. Refused command names prevent loading; the plugin
-    skill-folder sanitization exception does not apply. Local legacy commands
-    ignore name metadata; plugin command aliases do not rescue a refused
-    registered identity. Filename repairs require an authored rename; --fix
-    does not rename command files.
+    ## Why is this bad?
+    Claude Code refuses command names with invalid characters or reserved
+    namespaces, preventing the command from loading. Refused skill frontmatter
+    names are ignored or sanitized to a fallback name, causing invocation
+    mismatches.
+
+    ## Example
+    ```yaml
+    ---
+    name: "bad<name>"
+    ---
+    ```
+
+    Use instead:
+
+    ```yaml
+    ---
+    name: good-name
+    ---
+    ```
+
+    ## Fix
+    `skilllint check --fix` can repair local skill folder names, but command
+    filenames require a manual rename.
+
+    ## References
+    - [Claude Code skills: characters a skill name can't hold](https://code.claude.com/docs/en/skills.md#characters-a-skill-name-cant-hold)
     """
     issues: list[ValidationIssue] = []
     plugin = _plugin_root(path)
@@ -439,8 +485,37 @@ def check_cc002(data: dict[str, YamlValue], path: Path) -> list[ValidationIssue]
 def check_cc003(data: dict[str, YamlValue]) -> list[ValidationIssue]:
     """## CC003 — Skill execution field has no forked context
 
-    The agent and background fields apply to a skill only with context: fork.
-    Report a configured field whose documented effect therefore won't apply.
+    ## What it does
+    Checks whether `agent` or `background` is set in skill frontmatter without
+    `context: fork`.
+
+    ## Why is this bad?
+    Claude Code only applies `agent` and `background` when `context: fork` is
+    set. Without `context: fork`, those fields are silently ignored and the
+    skill runs inline in the main conversation.
+
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    agent: Explore
+    background: true
+    ---
+    ```
+
+    Use instead:
+
+    ```yaml
+    ---
+    name: my-skill
+    context: fork
+    agent: Explore
+    background: true
+    ---
+    ```
+
+    ## References
+    - [Claude Code skills: run skills in a subagent](https://code.claude.com/docs/en/skills.md#run-skills-in-a-subagent)
     """
     if data.get("context") == "fork":
         return []
@@ -467,10 +542,35 @@ def check_cc004(
 ) -> list[ValidationIssue]:
     """## CC004 — Ignored Claude Code frontmatter or possible spelling mistake
 
-    Claude Code ignores unknown top-level fields. Local legacy commands ignore
-    name and paths; plugin commands can use name aliases while retaining their
-    registered identity. Suggest an exact supported field for a close spelling;
-    unrelated custom fields remain untouched.
+    ## What it does
+    Reports top-level frontmatter keys that Claude Code ignores for the
+    file's profile (skill, local command, or plugin command) and suggests a
+    supported field name when a close spelling match exists.
+
+    ## Why is this bad?
+    Misspelled or unsupported frontmatter keys (such as `tools:` instead of
+    `allowed-tools:`) are silently ignored by Claude Code, so intended tool
+    restrictions or invocation settings never take effect.
+
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    tools: Read, Grep
+    ---
+    ```
+
+    Use instead:
+
+    ```yaml
+    ---
+    name: my-skill
+    allowed-tools: Read, Grep
+    ---
+    ```
+
+    ## References
+    - [Claude Code skills frontmatter reference](https://code.claude.com/docs/en/skills.md#frontmatter-reference)
     """
     issues: list[ValidationIssue] = []
     aliases = {"tools": "allowed-tools", "disallowedTools": "disallowed-tools", "when-to-use": "when_to_use"}
@@ -527,9 +627,35 @@ def check_cc004(
 def check_cc005(data: dict[str, YamlValue], body: str) -> list[ValidationIssue]:
     """## CC005 — Skill text exceeds Claude Code's default listing cap
 
-    Description and when_to_use share a default listing cap of 1536 characters.
-    The skill still loads. skillListingMaxDescChars can override this default,
-    and the session-wide listing budget is a separate context-dependent limit.
+    ## What it does
+    Checks whether the combined length of `description` (or the fallback first
+    body line) and `when_to_use` exceeds Claude Code's default 1536-character
+    listing cap.
+
+    ## Why is this bad?
+    Claude Code truncates skill descriptions past 1536 characters in the
+    available-skills listing, hiding routing cues or negative exclusions near
+    the end of the text.
+
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    description: "..." # 1600 characters total across description + when_to_use
+    ---
+    ```
+
+    Use instead:
+
+    ```yaml
+    ---
+    name: my-skill
+    description: "Concise summary of what the skill does and when to use it."
+    ---
+    ```
+
+    ## References
+    - [Claude Code skills: skill descriptions are cut short](https://code.claude.com/docs/en/skills.md#skill-descriptions-are-cut-short)
     """
     description = data.get("description")
     if description is None:
@@ -663,10 +789,37 @@ def _unclosed_bracket(pattern: str) -> bool:
 def check_cc006(data: dict[str, YamlValue]) -> list[ValidationIssue]:
     """## CC006 — Skill path pattern cannot expand or match as intended
 
-    An unmatched bracket expression matches nothing. All brace expansions in
-    paths share the documented 1000-pattern and 4MiB budgets; a pattern that
-    would exceed either is used unexpanded. Patterns without braces do not
-    count against these budgets. File existence is not a validity requirement.
+    ## What it does
+    Checks `paths` glob patterns for unclosed `[` bracket expressions and
+    brace expansions that exceed Claude Code's shared 1000-pattern or 4 MiB
+    expansion budgets.
+
+    ## Why is this bad?
+    An unclosed bracket expression matches no files, and a brace expansion
+    that exceeds the shared budget is used unexpanded as literal braces,
+    preventing path-specific skill activation.
+
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    paths:
+      - "src/[broken/*.ts"
+    ---
+    ```
+
+    Use instead:
+
+    ```yaml
+    ---
+    name: my-skill
+    paths:
+      - "src/**/*.ts"
+    ---
+    ```
+
+    ## References
+    - [Claude Code memory: path-specific rules](https://code.claude.com/docs/en/memory.md#path-specific-rules)
     """
     issues: list[ValidationIssue] = []
     count = size = 0
@@ -719,8 +872,35 @@ def check_cc006(data: dict[str, YamlValue]) -> list[ValidationIssue]:
 def check_cc007(data: dict[str, YamlValue]) -> list[ValidationIssue]:
     """## CC007 — Metadata reuses a Claude Code frontmatter field name
 
-    Claude Code treats metadata as a free-form map, not configuration. Its
-    frontmatter reference says not to reuse names such as paths inside it.
+    ## What it does
+    Checks whether keys inside the `metadata` mapping reuse top-level Claude
+    Code frontmatter field names such as `paths` or `allowed-tools`.
+
+    ## Why is this bad?
+    Claude Code treats `metadata` as opaque custom data rather than
+    configuration, so nesting a frontmatter setting inside `metadata` has no
+    runtime effect.
+
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    metadata:
+      paths: "src/**/*.ts"
+    ---
+    ```
+
+    Use instead:
+
+    ```yaml
+    ---
+    name: my-skill
+    paths: "src/**/*.ts"
+    ---
+    ```
+
+    ## References
+    - [Claude Code skills frontmatter reference](https://code.claude.com/docs/en/skills.md#frontmatter-reference)
     """
     metadata = data.get("metadata")
     if not isinstance(metadata, dict):

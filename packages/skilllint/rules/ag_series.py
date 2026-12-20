@@ -111,64 +111,37 @@ _AGENT_TOOL_FIELD_NAMES: tuple[str, ...] = ("tools", "disallowedTools")
 def check_ag001(frontmatter: dict) -> list[ValidationIssue]:
     """## AG001 — `tools` field resolves to no tool
 
-    Every entry in the agent's `tools` field is provably non-functional, by
-    one of two documented mechanisms:
+    ## What it does
+    Checks whether every entry in a subagent's `tools` frontmatter field is
+    provably non-functional—either the unscoped wildcard `mcp__*` (which names
+    no MCP server) or a tool unconditionally stripped by Claude Code's first
+    tool filter (`AskUserQuestion`, `EndConversation`, `EnterPlanMode`,
+    `ScheduleWakeup`, `TaskOutput`, `WaitForMcpServers`, or `Workflow`).
 
-    - **Unscoped wildcard.** The literal string `mcp__*`, which names no MCP
-      server. A *server-scoped* grant such as `mcp__Ref__*` is supported and
-      NOT reported here — Claude Code resolves it to every tool that server
-      exposes, identically to the bare `mcp__Ref` form.
-    - **Unconditionally removed.** One of `AskUserQuestion`,
-      `EndConversation`, `EnterPlanMode`, `ScheduleWakeup`, `TaskOutput`,
-      `WaitForMcpServers`, or `Workflow` — Claude Code's first tool filter
-      strips these from every subagent regardless of what `tools` lists, so
-      listing one has no effect.
+    ## Why is this bad?
+    When nothing in `tools` resolves to an available tool, Claude Code refuses
+    to launch the subagent and the Agent tool returns an error naming the
+    unresolved entries.
 
-    Both checks are deliberately narrow. For the wildcard case: no other
-    wildcard-bearing token — a bare `*`, or a non-MCP form like
-    `Bash(git:*)` — is established by sub-agents.md to fail; the absence of a
-    documented *resolving* meaning for a token is not proof it is *invalid*,
-    and asserting otherwise would be an unsourced constraint (see the AS007
-    rule #108 deleted for the same reason). For the removed-tools case: two
-    names from the same documented list are deliberately excluded because
-    their removal is conditional, not provable from frontmatter alone —
-    `Agent` (removed only at the subagent depth limit) and `ExitPlanMode`
-    (removed unless `permissionMode` is `plan`).
+    ## Example
+    ```yaml
+    ---
+    name: my-agent
+    tools: mcp__*
+    ---
+    ```
 
-    This only fires when **every** entry in `tools` is provably
-    non-functional. A single such entry alongside an ordinary tool name
-    (`Read`, `mcp__Ref__*`) is not reported: skilllint has no registry of
-    live tool names, so it cannot prove the sibling entry fails to resolve
-    too.
+    Use instead:
 
-    **Source (wildcard):** sub-agents.md, "Available tools" — "When nothing
-    in the `tools` list resolves to a tool ... Claude Code usually refuses to
-    launch the subagent and the Agent tool returns an error naming the
-    unresolved entries." Same section, same paragraph: "`mcp__<server>` or
-    `mcp__<server>__*` grants or removes every tool from the named server. In
-    `disallowedTools`, `mcp__*` also removes every MCP tool from any server."
-    `mcp__*` is therefore defined *only* for `disallowedTools`; in `tools` it
-    matches neither documented grant pattern (a real server name is required)
-    and so names no server there.
+    ```yaml
+    ---
+    name: my-agent
+    tools: mcp__Ref__*
+    ---
+    ```
 
-    **Source (removed tools):** sub-agents.md, "Available tools" — "The
-    first filter removes these tools, even when listed in the `tools`
-    field:" followed by the bullet list naming the seven tools above (plus
-    the two conditional exclusions).
-
-    **Fix:** Replace the offending entry with a server-scoped grant (e.g.
-    `mcp__Ref__*`), an exact tool name that the first filter does not strip,
-    or remove `tools` entirely to inherit the default set.
-
-    Args:
-        frontmatter: Raw parsed agent frontmatter dict (pre-Pydantic).
-
-    Returns:
-        One error issue per provably non-functional entry when every entry
-        in `tools` is provably non-functional; empty list otherwise,
-        including when `tools` is absent, blank, or an empty list.
-
-    <!-- examples: AG001 -->
+    ## References
+    - [Claude Code Sub-agents: Available tools](https://code.claude.com/docs/en/sub-agents#available-tools)
     """
     tools = normalize_tools_value(frontmatter.get("tools"))
     if not tools:
@@ -219,39 +192,35 @@ def check_ag001(frontmatter: dict) -> list[ValidationIssue]:
 def check_ag002(frontmatter: dict, path: Path) -> list[ValidationIssue]:
     """## AG002 — MCP tool name references an unknown or incorrectly-cased server
 
+    ## What it does
     Discovers available MCP server names from `.mcp.json`, `plugin.json`, and
-    the agent's own frontmatter, then validates each `mcp__{server}[__{tool}]`
+    the agent's own frontmatter, then validates each `mcp__<server>[__<tool>]`
     entry in `tools` and `disallowedTools` against the discovered set.
 
-    Three outcomes per entry:
+    ## Why is this bad?
+    An unknown or differently cased MCP server name fails to match the
+    configured server at runtime, causing tool grants or denials to silently
+    miss or fail to resolve.
 
-    - **Exact match** against a discovered server → no violation.
-    - **Case-insensitive match but case differs** → ERROR: the server exists
-      but is referenced with the wrong casing.
-    - **No match** → WARNING: server not found in any discovered config; may
-      be an external server that end users must configure.
+    ## Example
+    ```yaml
+    ---
+    name: my-agent
+    tools: mcp__github__create_issue
+    ---
+    ```
 
-    Unscoped wildcard entries (`mcp__*`) name no server to look up and are
-    AG001's concern, not this rule's — they are skipped here.
+    Use instead:
 
-    **Source:** sub-agents.md, "Available tools" — "`mcp__<server>` or
-    `mcp__<server>__*` grants or removes every tool from the named server."
-    Server names come from configured `mcpServers` keys, which are matched
-    exactly as declared.
+    ```yaml
+    ---
+    name: my-agent
+    tools: mcp__GitHub__create_issue
+    ---
+    ```
 
-    **Fix:** Correct the server segment to match the discovered server's
-    exact casing.
-
-    Args:
-        frontmatter: Raw parsed agent frontmatter dict (pre-Pydantic).
-        path: Path to the agent file being validated (used to discover MCP
-            server configuration in ancestor directories).
-
-    Returns:
-        List of violation dicts — one per tool entry with a case mismatch or
-        unknown server.
-
-    <!-- examples: AG002 -->
+    ## References
+    - [Claude Code Sub-agents: Available tools](https://code.claude.com/docs/en/sub-agents#available-tools)
     """
     field_tools = {
         field_name: normalize_tools_value(frontmatter.get(field_name)) for field_name in _AGENT_TOOL_FIELD_NAMES
@@ -327,37 +296,43 @@ def check_ag002(frontmatter: dict, path: Path) -> list[ValidationIssue]:
 def check_ag003(frontmatter: dict) -> list[ValidationIssue]:
     """## AG003 — `skills` contains a value Claude Code ignores
 
-    The `skills` field preloads named skills into the subagent's context at
-    startup. Claude Code accepts either a scalar string or a list and exposes a
-    normalized list to the agent. Non-string scalar values normalize to an
-    empty list; non-string members of a list are silently discarded.
+    ## What it does
+    Checks the `skills` frontmatter field on a subagent for non-string scalar
+    values or lists containing non-string members.
 
-    **Sources:** The subagents documentation's "Preload skills into
-    subagents" section provides the field semantics and canonical list form:
+    ## Why is this bad?
+    Claude Code normalizes non-string scalar values to an empty list and
+    silently discards non-string list members, so intended skills are never
+    preloaded into the subagent's context at startup.
+
+    ## Example
+    ```yaml
+    ---
+    name: my-agent
+    skills:
+      - api-conventions
+      - 123
+    ---
+    ```
+
+    Use instead:
 
     ```yaml
+    ---
+    name: my-agent
     skills:
       - api-conventions
       - error-handling-patterns
+    ---
     ```
 
-    Scalar acceptance and discard behavior are verified against the published
-    Claude Code 2.1.251 filesystem loader:
-    ``https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.251``.
+    ## Fix
+    Replace unsupported values with string skill references. This rule is
+    advisory and is not auto-fixed because discarding or stringifying authored
+    YAML could change intent.
 
-    **Fix:** Replace unsupported values with string skill references. This is
-    intentionally advisory and is not auto-fixed because discarding or
-    stringifying authored YAML could change intent.
-
-    Args:
-        frontmatter: Raw parsed agent frontmatter dict (pre-Pydantic).
-
-    Returns:
-        One warning when an unsupported scalar/mapping is present or a list
-        contains at least one non-string member. Empty list for accepted
-        strings, all-string lists, null, and an absent field.
-
-    <!-- examples: AG003 -->
+    ## References
+    - [Claude Code 2.1.251 package](https://www.npmjs.com/package/@anthropic-ai/claude-code/v/2.1.251)
     """
     value = frontmatter.get("skills")
     if value is None or isinstance(value, str):

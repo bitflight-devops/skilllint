@@ -70,35 +70,19 @@ def _make_issue(
 def check_tc001(content: str) -> list[ValidationIssue]:
     """## TC001 — Token count info
 
+    ## What it does
     Reports the total token count of a markdown file, broken down into
-    frontmatter tokens and body tokens.  This is an informational rule — it
-    always passes, never blocks validation, and asserts no threshold.  The
-    message format is:
+    frontmatter tokens and body tokens using `tiktoken` (`cl100k_base`).
 
+    ## Why it matters
+    Tracking frontmatter and body token counts helps authors keep skill and
+    agent files within context budgets before hitting warning or error
+    thresholds.
+
+    ## Example
+    ```text
+    Total: 420 tokens (frontmatter: 45, body: 375)
     ```
-    Total: <N> tokens (frontmatter: <F>, body: <B>)
-    ```
-
-    Token counts are computed using ``tiktoken`` (cl100k_base encoding) via the
-    ``count_tokens()`` utility in ``skilllint.token_counter``.  The frontmatter
-    count is derived as ``total - body``, where ``body`` is measured on the
-    content after the closing ``---`` delimiter.  A file with no frontmatter, or
-    with an unterminated frontmatter block, is measured as all body.
-
-    **Fix:** No action required.  TC001 is informational only.  If the body
-    token count approaches the ``TOKEN_WARNING_THRESHOLD`` or
-    ``TOKEN_ERROR_THRESHOLD`` defined in ``skilllint.token_counter``, consider
-    splitting the file or moving content to ``references/`` — but TC001 itself
-    never checks those thresholds; AS005 / SK006 / SK007 do.
-
-    Args:
-        content: Full text of the markdown file, frontmatter included.
-
-    Returns:
-        A single info issue carrying the token breakdown.  Never empty, and
-        never an error or warning.
-
-    <!-- examples: TC001 -->
     """
     # Body starts after the closing ---; an absent or unterminated frontmatter
     # block means the whole file counts as body.

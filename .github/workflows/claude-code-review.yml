@@ -59,6 +59,7 @@ jobs:
           # forces Agent calls to stay in the foreground for this headless job.
           claude_args: |
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --append-system-prompt "When reviewing changes under packages/skilllint/rules/, verify every added or modified @skilllint_rule docstring against the Rule Documentation Review Rubric in docs/maintainer-extension-guide.md (accurate What it does / Why is this bad?, working failing and Use instead examples, honest References distinguishing authority vs inspiration)."
           # Without this the job log hides the whole run ("full output hidden for
           # security"), so a review that stops after two turns and posts nothing
           # cannot be diagnosed. The log is readable by anyone who can read this

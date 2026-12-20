@@ -136,38 +136,33 @@ def _registered_component_files(manifest: dict[str, YamlValue], plugin_dir: Path
 def check_pr001(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[ValidationIssue]:
     """## PR001 — Capability exists but not explicitly registered
 
-    An agent or command file was found in its default directory but is not
-    listed in the corresponding array in ``plugin.json``.
+    ## What it does
+    Checks for skill, agent, or command files on disk inside a plugin directory
+    that are not listed in `plugin.json`.
 
-    Per the vendor path-behavior rules, an explicit ``agents`` or
-    ``commands`` array *replaces* default directory discovery: once either
-    field is declared, Claude Code stops auto-discovering unregistered files
-    under the matching default directory, so anything PR001 still finds
-    there is a genuine gap.  When the field is absent, the default directory
-    is auto-discovered wholesale and PR001 is suppressed.
+    ## Why is this bad?
+    Unregistered capabilities may not be discovered or loaded consistently when
+    the plugin is installed.
 
-    **Source:** ``PluginRegistrationValidator.validate`` in
-    ``validators/plugins.py`` — scans the filesystem for actual capability
-    files and compares them with the registered paths from ``plugin.json``.
-
-    **Fix:** Add the unregistered capability path to the appropriate array in
-    ``plugin.json``:
-
+    ## Example
     ```json
     {
-      "agents": ["./agents/my-agent.md"]
+      "name": "my-plugin",
+      "skills": []
     }
     ```
 
-    Args:
-        manifest: Decoded ``plugin.json`` content.
-        plugin_dir: Plugin directory containing ``.claude-plugin/plugin.json``.
+    Use instead:
 
-    Returns:
-        One warning per agent or command file absent from its matching
-        registration array.
+    ```json
+    {
+      "name": "my-plugin",
+      "skills": ["./skills/my-skill"]
+    }
+    ```
 
-    <!-- examples: PR001 -->
+    ## References
+    - [Claude Code Plugins Reference: Path behavior rules](https://code.claude.com/docs/en/plugins-reference.md#path-behavior-rules)
     """
     _actual_skills, actual_agents, actual_commands = find_actual_capabilities(plugin_dir)
     registered_agents = _registered_component_files(manifest, plugin_dir, "agents")
@@ -225,35 +220,30 @@ def check_pr001(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
 def check_pr002(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[ValidationIssue]:
     """## PR002 — Registered capability path does not exist
 
-    A path listed in ``plugin.json`` under ``skills``, ``agents``, or
-    ``commands`` does not correspond to an existing directory or file on the
-    filesystem.  Claude Code will fail to load the capability at runtime.
+    ## What it does
+    Checks that every skill, agent, or command path listed in `plugin.json`
+    resolves to an existing file or directory inside the plugin.
 
-    **Source:** ``PluginRegistrationValidator.validate`` in
-    ``validators/plugins.py`` — checks whether each registered path resolves to
-    an existing ``SKILL.md`` (for skills) or an existing path (for agents and
-    commands) within the plugin directory.
+    ## Why is this bad?
+    A missing registered path causes plugin loading or capability invocation to
+    fail at runtime.
 
-    **Fix:** Either remove the stale entry from ``plugin.json``, or create the
-    missing capability at the expected path:
-
-    ```bash
-    # Remove the stale reference
-    # Edit plugin.json and delete the entry under "skills"
-
-    # Or create the missing skill
-    mkdir -p skills/my-skill && touch skills/my-skill/SKILL.md
+    ## Example
+    ```json
+    {
+      "name": "my-plugin",
+      "skills": ["./skills/missing-skill"]
+    }
     ```
 
-    Args:
-        manifest: Decoded ``plugin.json`` content.
-        plugin_dir: Plugin directory containing ``.claude-plugin/plugin.json``.
+    Use instead:
 
-    Returns:
-        One error per registered path that does not resolve on disk, ordered
-        skills, agents, then commands.
-
-    <!-- examples: PR002 -->
+    ```json
+    {
+      "name": "my-plugin",
+      "skills": ["./skills/existing-skill"]
+    }
+    ```
     """
     issues: list[ValidationIssue] = []
 
@@ -315,37 +305,33 @@ def check_pr002(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
 def check_pr005(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[ValidationIssue]:
     """## PR005 — Registered command path is a skill directory
 
-    A path listed in the ``commands`` array of ``plugin.json`` resolves to a
-    directory that contains a ``SKILL.md`` file. The manifest reference's
-    commands section accepts Markdown files and directories, so this is valid configuration, not
-    a load-blocking error. The pinned Claude2.1.337 loader recognizes the
-    capability folder but keeps command rendering mode: it omits the skill
-    base-directory prefix and CLAUDE_SKILL_DIR substitution. See the versioned
-    command-directory review for the implementation evidence and its limits.
+    ## What it does
+    Checks whether a path registered under `commands` in `plugin.json` points
+    to a directory containing `SKILL.md`.
 
-    **Source:** ``PluginRegistrationValidator.validate`` in
-    ``validators/plugins.py`` — checks whether each registered command path is a
-    directory containing a ``SKILL.md`` file.
+    ## Why is this bad?
+    Skill directories belong under `skills` in `plugin.json`; registering them
+    under `commands` misclassifies the capability.
 
-    **Fix (recommended, not required):** Move the path from the ``commands``
-    array to the ``skills`` array in ``plugin.json``:
-
+    ## Example
     ```json
     {
-      "skills": ["./skills/my-skill"],
-      "commands": []
+      "name": "my-plugin",
+      "commands": ["./skills/my-skill"]
     }
     ```
 
-    Args:
-        manifest: Decoded ``plugin.json`` content.
-        plugin_dir: Plugin directory containing ``.claude-plugin/plugin.json``.
+    Use instead:
 
-    Returns:
-        One info issue per registered command path that is a directory
-        containing a ``SKILL.md``.
+    ```json
+    {
+      "name": "my-plugin",
+      "skills": ["./skills/my-skill"]
+    }
+    ```
 
-    <!-- examples: PR005 -->
+    ## References
+    - [Claude Code Plugins Manifest Reference: Commands](https://code.claude.com/docs/en/plugins/manifest-reference.md#commands)
     """
     return [
         _make_issue(

@@ -74,26 +74,32 @@ _MIN_DESCRIPTION_LENGTH = 20
 def check_sk004(frontmatter: dict[str, object], path: Path, file_type: str) -> list[ValidationIssue]:
     """## SK004 — Description too short or exceeds recommended length
 
-    For SKILL and AGENT files, the `description` must be at least
-    20 characters long. Descriptions shorter than this provide insufficient
-    context for Claude Code to determine when to load the skill. Descriptions
-    longer than the recommended 1024 characters may be truncated or reduce
-    context efficiency.
+    ## What it does
+    Checks that `description` in `SKILL.md` and agent frontmatter is at least 20
+    characters long and does not exceed 1024 characters. Skips skills with
+    `disable-model-invocation: true`.
 
-    **Source:** Lint opinion (no upstream spec).
+    ## Why is this bad?
+    Descriptions shorter than 20 characters give models too little signal to
+    decide when to load the skill or agent, while descriptions over 1024
+    characters waste catalog context budget and may be truncated.
 
-    **Source:** `frontmatter_core.RECOMMENDED_DESCRIPTION_LENGTH` = 1024.
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    description: Helps with code.
+    ---
+    ```
 
-    **Fix:** Write a concise, informative description between 20 and 1024
-    characters. Front-load the most important information. Run
-    `/plugin-creator:write-frontmatter-description` to generate an optimized
-    description with proper length and trigger phrases.
+    Use instead:
 
-    Returns:
-        List of warning issues for length violations; empty when the
-        description is absent, not a string, or within the allowed range.
-
-    <!-- examples: SK004 -->
+    ```yaml
+    ---
+    name: my-skill
+    description: Use when reviewing Python pull requests for typing, error handling, and test coverage.
+    ---
+    ```
     """
     from skilllint.frontmatter_core import RECOMMENDED_DESCRIPTION_LENGTH  # noqa: PLC0415
 
@@ -177,31 +183,33 @@ _REQUIRED_TRIGGER_PHRASES = [
 def check_sk005(frontmatter: dict[str, object], path: Path, file_type: str) -> list[ValidationIssue]:
     """## SK005 — Description missing trigger phrases
 
-    Skill descriptions should include a trigger phrase that tells Claude Code
-    when to load the skill. Without trigger phrases, the skill may not be
-    activated at the right moment in a conversation.
+    ## What it does
+    Checks that a `SKILL.md` `description` includes at least one explicit
+    activation phrase (`use when`, `use this`, `use on`, `used when`,
+    `used by`, `when`, `trigger`, `activate`, `load this`, `load when`, or
+    `invoke`). Skips skills with `disable-model-invocation: true`.
 
-    Required trigger phrases (at least one must appear):
-    `use when`, `use this`, `use on`, `used when`, `used by`, `when`,
-    `trigger`, `activate`, `load this`, `load when`, `invoke`.
+    ## Why is this bad?
+    Descriptions that only summarize capabilities without stating when to
+    activate them make model-driven skill routing unreliable, causing the
+    skill to be missed or invoked on unrelated prompts.
 
-    **Source:** Lint opinion (no upstream spec).
-
-    **Fix:** Add a trigger phrase to the description:
-
+    ## Example
     ```yaml
-    description: "Use when building Python CLI tools. Provides patterns for
-      argument parsing, output formatting, and error handling."
+    ---
+    name: cli-patterns
+    description: Provides patterns for Python CLI argument parsing and output formatting.
+    ---
     ```
 
-    Run `/plugin-creator:write-frontmatter-description` to generate a
-    compliant description automatically.
+    Use instead:
 
-    Returns:
-        List containing one warning when no trigger phrase is found in a
-        SKILL file's description; empty otherwise.
-
-    <!-- examples: SK005 -->
+    ```yaml
+    ---
+    name: cli-patterns
+    description: Use when building Python CLI tools. Provides patterns for argument parsing and output formatting.
+    ---
+    ```
     """
     if file_type != "skill":
         return []
@@ -244,29 +252,42 @@ def check_sk005(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     severity="warning",
     category="skill",
     platforms=["agentskills"],
+    registration_only=True,
     # No authority: opinion-catalog.json records this constraint as a lint
     # opinion with no upstream source, so violations must not carry a vendor origin.
 )
 def check_sk006(frontmatter: dict[str, object], path: Path, file_type: str) -> list[ValidationIssue]:
     """## SK006 — Skill body exceeds token warning threshold
 
-    The skill body is larger than Anthropic's official skills. Skills with
-    very large bodies increase context consumption and may slow response
-    times. Consider splitting the skill or moving content to `references/`.
+    ## What it does
+    Warns when a `SKILL.md` body exceeds the configured token warning threshold
+    (default: 1500 tokens).
 
-    **Source:** `token_counter.TOKEN_WARNING_THRESHOLD` — sourced from
-    `skilllint.token_counter` module.
+    ## Why is this bad?
+    Oversized skill bodies consume context window budget on every activation
+    and slow down model responses. Moving detailed examples or reference tables
+    into `references/` keeps the primary skill prompt lean.
 
-    **Fix:** Review whether the content can be moved to `references/` or
-    whether the skill covers multiple domains that could be separated into
-    distinct skills.
+    ## Example
+    ```markdown
+    ---
+    name: big-skill
+    description: Use when working with big-skill workflows.
+    ---
 
-    Returns:
-        Always an empty list. SK006 is emitted by `ComplexityValidator` in
-        `validators/content.py` after computing the body token count; this
-        function exists for rule metadata registration only.
+    <!-- 2,000+ tokens of inline reference tables and examples -->
+    ```
 
-    <!-- examples: SK006 -->
+    Use instead:
+
+    ```markdown
+    ---
+    name: big-skill
+    description: Use when working with big-skill workflows.
+    ---
+
+    Follow the core workflow below, and read `references/api.md` for full endpoint tables.
+    ```
     """
     return []
 
@@ -281,28 +302,42 @@ def check_sk006(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     severity="error",
     category="skill",
     platforms=["agentskills"],
+    registration_only=True,
     # No authority: opinion-catalog.json records this constraint as a lint
     # opinion with no upstream source, so violations must not carry a vendor origin.
 )
 def check_sk007(frontmatter: dict[str, object], path: Path, file_type: str) -> list[ValidationIssue]:
     """## SK007 — Skill body exceeds token error threshold
 
-    The skill body has grown so large that it exceeds the hard token limit.
-    At this size, loading the skill risks hitting context-window limits and
-    the skill must be split into multiple smaller skills.
+    ## What it does
+    Errors when a `SKILL.md` body exceeds the configured hard token error
+    threshold (default: 4000 tokens).
 
-    **Source:** `token_counter.TOKEN_ERROR_THRESHOLD` — sourced from
-    `skilllint.token_counter` module.
+    ## Why is this bad?
+    Loading a multi-thousand-token skill body into active context risks
+    exhausting the context window and crowds out conversation history and tool
+    results.
 
-    **Fix:** Run `/plugin-creator:refactor-skill` to split the skill into
-    multiple smaller, focused skills.
+    ## Example
+    ```markdown
+    ---
+    name: monolith-skill
+    description: Use when handling any backend, frontend, or database task.
+    ---
 
-    Returns:
-        Always an empty list. SK007 is emitted by `ComplexityValidator` in
-        `validators/content.py` after computing the body token count; this
-        function exists for rule metadata registration only.
+    <!-- 5,000+ tokens covering multiple unrelated domains -->
+    ```
 
-    <!-- examples: SK007 -->
+    Use instead:
+
+    ```markdown
+    ---
+    name: backend-skill
+    description: Use when handling backend API tasks.
+    ---
+
+    Focused instructions for backend APIs; delegate frontend and database work to sibling skills.
+    ```
     """
     return []
 
@@ -318,36 +353,35 @@ def check_sk007(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     category="skill",
     platforms=["agentskills"],
     authority={"origin": "anthropic.com", "reference": _SKILLS_SPEC_URL},
+    registration_only=True,
 )
 def check_sk008(frontmatter: dict[str, object], path: Path, file_type: str) -> list[ValidationIssue]:
     """## SK008 — Skill directory name violates naming convention
 
-    The directory containing `SKILL.md` must follow the same naming
-    convention as the `name` field: lowercase letters, digits, and hyphens
-    only; no leading, trailing, or consecutive hyphens; no underscores;
-    maximum 64 characters.
+    ## What it does
+    Checks that the parent directory of `SKILL.md` uses lowercase letters,
+    digits, and single hyphens only, with no leading, trailing, or consecutive
+    hyphens, no underscores, and at most 64 characters.
 
-    **Source:** https://agentskills.io/specification.md — the spec applies
-    the same 64-character limit to both the frontmatter ``name`` field and
-    the skill directory name (``_spec_constants.MAX_NAME_LENGTH = 64``).
+    ## Why is this bad?
+    Agent Skills loaders require the skill directory name to match the
+    frontmatter `name` identifier convention; uppercase letters, underscores,
+    or oversized names cause discovery and cross-platform loading failures.
 
-    **Fix:** Rename the skill directory to follow the convention:
-
-    ```bash
-    # Before
+    ## Example
+    ```text
     skills/My_Skill/SKILL.md
+    ```
 
-    # After
+    Use instead:
+
+    ```text
     skills/my-skill/SKILL.md
     ```
 
-    Returns:
-        Always an empty list. SK008 is emitted by
-        `validators/frontmatter.py::_check_skill_directory_name` after inspecting
-        the filesystem path; this
-        function exists for rule metadata registration only.
-
-    <!-- examples: SK008 -->
+    ## References
+    - [Claude Code Skills documentation](https://docs.anthropic.com/en/docs/claude-code/skills)
+    - [Agent Skills specification](https://agentskills.io/specification.md)
     """
     return []
 
@@ -456,25 +490,32 @@ def _sk010_paragraph_issues(
 def check_sk010(content: str, path: Path, *, field: str | None = None) -> list[ValidationIssue]:
     """## SK010 — Prose is hard-wrapped mid-sentence
 
-    Top-level Markdown prose paragraphs should flow naturally on one line
-    instead of breaking mid-sentence at a fixed column width. Hard-wrapped
-    prose splits sentences across lines, producing noisy diffs and uneven
-    rendering across skill viewers.
+    ## What it does
+    Flags top-level Markdown prose paragraphs that wrap mid-sentence at a
+    fixed column width (lines of at least 45 characters ending in an
+    alphanumeric character and continuing on the next line). Preserves
+    two-space hard breaks, trailing URLs, fenced/indented code, GFM tables,
+    headings, blockquotes, lists, and HTML blocks.
 
-    **Default:** Off (`default_enabled=False`). Enable with `--preset recommended`
-    or set `"preset": "recommended"` / `"enable": ["SK010"]` in `.skilllint.json`.
+    ## Why is this bad?
+    Hard-wrapped prose breaks Markdown line-break rendering in skill viewers
+    that treat newlines as breaks, and produces noisy multi-line diffs when
+    a single word is edited.
 
-    **Source:** Lint opinion (no upstream spec).
+    ## Example
+    ```markdown
+    This skill helps you configure deployment pipelines across
+    multiple environments without manual intervention.
+    ```
 
-    **Fix:** Join mid-sentence wrapped lines onto a single natural Markdown line.
-    Explicit two-space hard breaks (`  `), trailing URLs, fenced/indented code,
-    GFM tables, headings, blockquotes, lists, and HTML blocks are preserved.
+    Use instead:
 
-    Returns:
-        List of warning issues with ``SourceLocation`` coordinates for each
-        mid-sentence wrapped line in top-level prose paragraphs.
+    ```markdown
+    This skill helps you configure deployment pipelines across multiple environments without manual intervention.
+    ```
 
-    <!-- examples: SK010 -->
+    ## References
+    - Inspired by [OpenAI Codex Security plugin compatibility check](https://github.com/openai/codex-security/blob/main/.github/scripts/check_plugin_source_compatibility.mts) (opt-in lint opinion; no upstream Agent Skills spec mandate).
     """
     # Normalize only CRLF/CR -> LF to match Path.read_text(encoding="utf-8") and
     # reporting_full._verified_lines (which splits strictly on "\n" and verifies
@@ -653,21 +694,35 @@ def _mentions_sibling(description: str, sibling_name: str) -> bool:
 def check_sk011(frontmatter: dict[str, object], path: Path, *, sibling_count: int = 2) -> list[ValidationIssue]:
     """## SK011 — Multi-skill description lacks negative-exclusion guidance
 
-    When two or more model-invoked skills share a plugin or ``skills/``
-    collection, each skill's ``description`` should state when **not** to
-    trigger it (for example, ``"Do not use for ..."`` or ``"Use X instead"``)
-    so the model routes cleanly between sibling skills.
+    ## What it does
+    Checks that each active model-invoked skill in a multi-skill plugin or
+    `skills/` collection includes a negative-exclusion clause (such as
+    `"Do not use for ..."` or `"Use <sibling> instead"`) in its `description`.
 
-    **Default:** Off (`default_enabled=False`). Enable with ``--preset recommended``
-    or set ``"preset": "recommended"`` / ``"enable": ["SK011"]`` in ``.skilllint.json``.
+    ## Why is this bad?
+    Without explicit negative boundaries, models struggle to disambiguate
+    adjacent skills in the same plugin, leading to routing collisions and
+    wrong-skill activations.
 
-    **Source:** Lint opinion (no upstream spec).
+    ## Example
+    ```yaml
+    ---
+    name: deploy-staging
+    description: Use when deploying services to the staging environment.
+    ---
+    ```
 
-    **Fix:** Add a brief negative-exclusion clause naming adjacent out-of-scope
-    requests or which sibling skill handles them, or set
-    ``disable-model-invocation: true`` if the skill is user-only.
+    Use instead:
 
-    <!-- examples: SK011 -->
+    ```yaml
+    ---
+    name: deploy-staging
+    description: Use when deploying services to the staging environment. Do not use for production releases (use deploy-production instead).
+    ---
+    ```
+
+    ## References
+    - Inspired by [OpenAI Codex Security plugin compatibility check](https://github.com/openai/codex-security/blob/main/.github/scripts/check_plugin_source_compatibility.mts) (opt-in lint opinion; no upstream Agent Skills spec mandate).
     """
     if sibling_count < _MIN_COLLECTION_SKILLS:
         return []
@@ -711,21 +766,36 @@ def check_sk012(
 ) -> dict[Path, list[ValidationIssue]]:
     """## SK012 — Sibling skills share high positive-trigger overlap
 
-    Pairwise comparison across active model-invoked skills in a plugin or
-    ``skills/`` collection flags pairs whose positive-trigger descriptions
-    reach at least ``0.50`` unigram Jaccard similarity (after stripping
-    negative-exclusion clauses) without mutual disambiguation naming each
-    other.
+    ## What it does
+    Compares active model-invoked skills in a plugin or `skills/` collection
+    pairwise and flags pairs whose positive-trigger descriptions reach at
+    least `0.50` unigram Jaccard similarity (after stripping negative-exclusion
+    clauses) without mutually naming each other.
 
-    **Default:** Off (`default_enabled=False`). Enable with ``--preset recommended``
-    or set ``"preset": "recommended"`` / ``"enable": ["SK012"]`` in ``.skilllint.json``.
+    ## Why is this bad?
+    High positive-trigger overlap between sibling skills causes ambiguous
+    model routing even when generic negative exclusions are present, unless
+    each skill explicitly differentiates its scope and names its sibling.
 
-    **Source:** Lint opinion (no upstream spec).
+    ## Example
+    ```yaml
+    # skills/deploy-a/SKILL.md
+    description: Use when deploying Kubernetes services and Helm charts to clusters. Do not use for databases.
+    # skills/deploy-b/SKILL.md
+    description: Use when deploying Kubernetes services and Helm charts to namespaces. Do not use for databases.
+    ```
 
-    **Fix:** Differentiate positive trigger terms between the sibling skills
-    and mutually reference which skill owns which case.
+    Use instead:
 
-    <!-- examples: SK012 -->
+    ```yaml
+    # skills/deploy-a/SKILL.md
+    description: Use when provisioning Kubernetes clusters. Do not use for namespace rollouts (use deploy-b instead).
+    # skills/deploy-b/SKILL.md
+    description: Use when rolling out Helm charts to existing namespaces. Do not use for cluster provisioning (use deploy-a instead).
+    ```
+
+    ## References
+    - Inspired by [OpenAI Codex Security plugin compatibility check](https://github.com/openai/codex-security/blob/main/.github/scripts/check_plugin_source_compatibility.mts) (opt-in lint opinion; no upstream Agent Skills spec mandate).
     """
     active = [profile for profile in profiles if not profile.disable_model_invocation and profile.description.strip()]
     if len(active) < _MIN_COLLECTION_SKILLS:

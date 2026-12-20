@@ -1,0 +1,9 @@
+[fixture]
+rule_id = "SK010"
+tier = 1
+description = "Markdown prose paragraphs stay on single lines without mid-sentence hard wraps"
+
+[[variants]]
+name = "natural-prose"
+kind = "passing"
+expected_count = 0
