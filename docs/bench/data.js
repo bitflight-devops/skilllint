@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797729484362,
+  "lastUpdate": 1797739570067,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -965,6 +965,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 44.988,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "stack@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "610ce36af542e9e4e658688f038698d1a8ff7451",
+          "message": "Merge pull request #405 from bitflight-devops/fix/post-merge-thermo-nuclear-p1s\n\nfix(policy,prose): preserve explicit_preset and thread policy_cache/include_gitignore",
+          "timestamp": "2026-12-20T03:58:42Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/610ce36af542e9e4e658688f038698d1a8ff7451"
+        },
+        "date": 1797739569476,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 18907.517,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 19206.984,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 19787.223,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 52.116,
             "unit": "files/s"
           }
         ]
