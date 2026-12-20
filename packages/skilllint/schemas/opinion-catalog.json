@@ -122,6 +122,66 @@
         "source_type": "python_constant"
       },
       "expected_value": 20
+    },
+    "SK010.min_line_length": {
+      "rule_code": "SK010",
+      "description": "Minimum line length (45 characters) before flagging a mid-sentence hard wrap in Markdown prose",
+      "rationale": "Empirically calibrated across 2,599 real-world plugin markdown files: shorter lines before line breaks are predominantly emoji checklists, admonition fences, and arrow transition labels rather than wrapped prose.",
+      "constraint": "_SK010_MIN_LINE_LENGTH = 45 (characters)",
+      "references": [
+        "packages/skilllint/rules/sk_series.py: _SK010_MIN_LINE_LENGTH"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/rules/sk_series.py",
+        "symbol": "_SK010_MIN_LINE_LENGTH",
+        "source_type": "python_constant"
+      },
+      "expected_value": 45
+    },
+    "SK010.prose_block_prefixes": {
+      "rule_code": "SK010",
+      "description": "Structural Markdown line prefixes excluded from mid-sentence prose wrap checks",
+      "rationale": "Headings, blockquotes, tables, HTML comments, directives, and code fences represent block syntax rather than mid-sentence prose wraps.",
+      "constraint": "_PROSE_BLOCK_PREFIX_PATTERN excludes structural prefixes",
+      "references": [
+        "packages/skilllint/rules/sk_series.py: _PROSE_BLOCK_PREFIX_PATTERN"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/rules/sk_series.py",
+        "symbol": "_PROSE_BLOCK_PREFIX_PATTERN",
+        "source_type": "python_constant"
+      },
+      "expected_value": "^(?:[#>|]|<!--|::|```|~~~)"
+    },
+    "SK010.line_end_pattern": {
+      "rule_code": "SK010",
+      "description": "Line-ending character class indicating an incomplete mid-sentence prose line",
+      "rationale": "Prose lines ending in ASCII alphanumerics without sentence or list punctuation continue mid-sentence onto the next line.",
+      "constraint": "_SK010_LINE_END_PATTERN = [A-Za-z0-9]$",
+      "references": [
+        "packages/skilllint/rules/sk_series.py: _SK010_LINE_END_PATTERN"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/rules/sk_series.py",
+        "symbol": "_SK010_LINE_END_PATTERN",
+        "source_type": "python_constant"
+      },
+      "expected_value": "[A-Za-z0-9]$"
+    },
+    "SK010.following_start_pattern": {
+      "rule_code": "SK010",
+      "description": "Following-line start character class indicating continued mid-sentence prose",
+      "rationale": "Continuing wrapped prose begins with alphanumeric text, inline code backticks, or parenthetical text rather than list markers or emojis.",
+      "constraint": "_SK010_FOLLOWING_START_PATTERN = ^[A-Za-z0-9`(]",
+      "references": [
+        "packages/skilllint/rules/sk_series.py: _SK010_FOLLOWING_START_PATTERN"
+      ],
+      "assertion_location": {
+        "file": "packages/skilllint/rules/sk_series.py",
+        "symbol": "_SK010_FOLLOWING_START_PATTERN",
+        "source_type": "python_constant"
+      },
+      "expected_value": "^[A-Za-z0-9`(]"
     }
   }
 }

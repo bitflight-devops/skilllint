@@ -17,6 +17,7 @@ from skilllint.plugin_validator import (
     FrontmatterValidator,
     HookValidator,
     InternalLinkValidator,
+    MarkdownProseValidator,
     MarkdownTokenCounter,
     NameFormatValidator,
     NamespaceReferenceValidator,
@@ -61,6 +62,7 @@ class TestValidatorOwnership:
             ProgressiveDisclosureValidator(),
             NamespaceReferenceValidator(),
             MarkdownTokenCounter(),
+            MarkdownProseValidator(),
         ]
         for validator in lint_validators:
             ownership = get_validator_ownership(validator)
@@ -81,6 +83,7 @@ class TestValidatorOwnership:
             "ProgressiveDisclosureValidator": ProgressiveDisclosureValidator(),
             "NamespaceReferenceValidator": NamespaceReferenceValidator(),
             "MarkdownTokenCounter": MarkdownTokenCounter(),
+            "MarkdownProseValidator": MarkdownProseValidator(),
         }
         for class_name in known_validators:
             assert class_name in VALIDATOR_OWNERSHIP, f"{class_name} not in VALIDATOR_OWNERSHIP"

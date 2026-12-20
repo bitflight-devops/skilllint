@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from skilllint.validators.content import ComplexityValidator, DescriptionValidator, MarkdownTokenCounter
+from skilllint.validators.content import (
+    ComplexityValidator,
+    DescriptionValidator,
+    MarkdownProseValidator,
+    MarkdownTokenCounter,
+)
 from skilllint.validators.frontmatter import FrontmatterValidator, NameFormatValidator
 from skilllint.validators.hooks import HookValidator
 from skilllint.validators.plugins import (
@@ -25,6 +30,7 @@ __all__ = [
     "FrontmatterValidator",
     "HookValidator",
     "InternalLinkValidator",
+    "MarkdownProseValidator",
     "MarkdownTokenCounter",
     "NameFormatValidator",
     "NamespaceReferenceValidator",
