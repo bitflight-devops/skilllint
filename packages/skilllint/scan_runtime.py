@@ -8,27 +8,18 @@ validation loop to a dedicated module without changing user-facing behavior.
 from __future__ import annotations
 
 import fnmatch
-import functools
 import os
-import stat
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field as dataclass_field, replace
 from pathlib import Path, PurePath
 from tempfile import TemporaryFile
-from typing import TYPE_CHECKING, Any, Literal, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import typer
 from git import Repo
 from git.exc import GitCommandError, InvalidGitRepositoryError, NoSuchPathError
 
-from .adapters import (
-    ALL_RULE_SERIES,
-    PlatformAdapter,
-    PlatformPluginDiscovery,
-    PluginLayout,
-    load_adapters,
-    matches_file,
-)
+from .adapters import PlatformAdapter, PluginLayout, matches_file
 from .boundary.component_references import (
     CommandReference,
     ComponentKind,
@@ -39,8 +30,20 @@ from .boundary.component_references import (
 from .claude_command_context import plugin_command_context, plugin_command_subtree_paths, registered_plugin_skill
 from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
-from .frontmatter_yaml import parse_skill_md
-from .models import SourceEntry, ValidationResult
+from .plugin_layouts import (
+    _adapter_plugin_layouts,
+    _is_bare_plugin_manifest,
+    _is_overlay_metadata_dir,
+    _layout_manifest_paths,
+    clear_declared_plugin_layouts_cache,  # noqa: F401
+    find_link_scope_plugin_dir,  # noqa: F401
+    find_marketplace_dir,  # noqa: F401
+    find_plugin_dir,
+    has_plugin_manifest,  # noqa: F401
+    is_plugin_layout_root,
+    resolve_claude_manifest_targets,  # noqa: F401
+    resolve_plugin_root,  # noqa: F401
+)
 from .plugin_manifest import _load_plugin_json
 from .policy import (
     PresetName,
@@ -103,230 +106,6 @@ PLUGIN_FILTER_TYPE_MAP: dict[str, str] = {
 # ---------------------------------------------------------------------------
 # Plugin root anchors
 # ---------------------------------------------------------------------------
-
-
-def _find_anchor_dir(path: Path, marker_relpath: str) -> Path | None:
-    """Walk upward from path looking for a marker relative to a root.
-
-    Args:
-        path: File or directory from which to start the ancestry walk.
-        marker_relpath: Marker path relative to a candidate root.
-
-    Returns:
-        The nearest directory containing the marker, or None.
-    """
-    search_path = path.parent if path.is_file() else path
-    for parent in [search_path, *search_path.parents]:
-        if (parent / marker_relpath).exists():
-            return parent
-    return None
-
-
-@functools.cache
-def _cached_declared_plugin_layouts() -> tuple[tuple[str, tuple[PluginLayout, ...]], ...]:
-    """Cache registered adapter plugin layouts across hot per-path scans."""
-    return tuple((adapter.id(), _adapter_plugin_layouts(adapter)) for adapter in load_adapters())
-
-
-def clear_declared_plugin_layouts_cache() -> None:
-    """Clear the cached adapter plugin layout registry (used by test isolation)."""
-    _cached_declared_plugin_layouts.cache_clear()
-
-
-def _declared_plugin_layouts(
-    adapters: Sequence[PlatformAdapter] | None = None,
-) -> tuple[tuple[str, tuple[PluginLayout, ...]], ...]:
-    """Return declared plugin layouts per adapter, caching only the default registry lookup."""
-    if adapters is None:
-        return _cached_declared_plugin_layouts()
-    return tuple((adapter.id(), _adapter_plugin_layouts(adapter)) for adapter in adapters)
-
-
-def _layout_manifest_paths(
-    adapters: Sequence[PlatformAdapter] | None = None,
-    *,
-    platforms: frozenset[str] | None = None,
-    overlay_only: bool = False,
-    validation_target: Literal["root", "manifest"] | None = None,
-) -> tuple[str, ...]:
-    """Collect declared plugin manifest relative paths across adapters."""
-    entries = _declared_plugin_layouts(adapters)
-    paths: list[str] = []
-    for adapter_id, layouts in entries:
-        normalized_platform = adapter_id.replace("_", "-")
-        if platforms is not None and normalized_platform not in platforms:
-            continue
-        for layout in layouts:
-            if overlay_only and PurePath(layout.manifest_path).parts == ("plugin.json",):
-                continue
-            if validation_target is not None and layout.validation_target != validation_target:
-                continue
-            if layout.manifest_path not in paths:
-                paths.append(layout.manifest_path)
-    return tuple(paths)
-
-
-def is_plugin_layout_root(
-    directory: Path,
-    adapters: Sequence[PlatformAdapter] | None = None,
-    *,
-    validation_target: Literal["root", "manifest"] | None = None,
-) -> bool:
-    """Return whether *directory* itself holds any declared plugin or marketplace manifest."""
-    if not directory.is_dir():
-        return False
-    if validation_target != "manifest" and (directory / ".claude-plugin" / "marketplace.json").is_file():
-        return True
-    dir_name = Path(os.path.normpath(directory.absolute())).name
-    is_overlay_metadata_dir = dir_name.startswith(".") and dir_name.endswith("-plugin")
-    for manifest_path in _layout_manifest_paths(adapters, validation_target=validation_target):
-        if PurePath(manifest_path).parts == ("plugin.json",) and is_overlay_metadata_dir:
-            continue
-        if (directory / manifest_path).is_file():
-            return True
-    return False
-
-
-def find_plugin_root_for_layouts(path: Path, manifest_paths: Sequence[str]) -> Path | None:
-    """Return the deepest ancestor directory holding any manifest in *manifest_paths*."""
-    roots = [root for marker in manifest_paths if (root := _find_anchor_dir(path, marker)) is not None]
-    return max(roots, key=lambda root: len(root.parts)) if roots else None
-
-
-def find_plugin_dir(path: Path, adapters: Sequence[PlatformAdapter] | None = None) -> Path | None:
-    """Return the nearest Claude plugin root containing plugin.json."""
-    layouts = _layout_manifest_paths(adapters, platforms=frozenset({"claude-code"}))
-    return find_plugin_root_for_layouts(path, layouts or (".claude-plugin/plugin.json",))
-
-
-def find_link_scope_plugin_dir(path: Path, adapters: Sequence[PlatformAdapter] | None = None) -> Path | None:
-    """Return the nearest copied-plugin root above *path* for LK004, or None."""
-    layouts = _layout_manifest_paths(adapters, platforms=frozenset({"claude-code", "codex"}), overlay_only=True)
-    return find_plugin_root_for_layouts(path, layouts)
-
-
-def find_marketplace_dir(path: Path) -> Path | None:
-    """Return the nearest marketplace root containing marketplace.json."""
-    return _find_anchor_dir(path, ".claude-plugin/marketplace.json")
-
-
-def resolve_plugin_root(path: Path) -> Path:
-    """Return the plugin root directory for a plugin directory or manifest path."""
-    if path.is_dir():
-        return path
-    if is_plugin_layout_root(path.parent):
-        return path.parent
-    if is_plugin_layout_root(path.parent.parent):
-        return path.parent.parent
-    return path.parent
-
-
-def has_plugin_manifest(directory: Path) -> bool:
-    """Return whether *directory* itself holds a declared plugin manifest (not marketplace-only)."""
-    if not directory.is_dir():
-        return False
-    dir_name = Path(os.path.normpath(directory.absolute())).name
-    is_overlay_metadata_dir = dir_name.startswith(".") and dir_name.endswith("-plugin")
-    for manifest_path in _layout_manifest_paths():
-        if PurePath(manifest_path).parts == ("plugin.json",) and is_overlay_metadata_dir:
-            continue
-        if (directory / manifest_path).is_file():
-            return True
-    return False
-
-
-def _has_symlink_component(plugin_abs: Path, rel_path: Path) -> bool:
-    """Return True if any directory segment between *plugin_abs* and *rel_path* is a symlink."""
-    current = plugin_abs
-    for part in rel_path.parts[:-1]:
-        current /= part
-        try:
-            if stat.S_ISLNK(current.lstat().st_mode):
-                return True
-        except OSError:
-            return True
-    return False
-
-
-def _iter_git_plugin_candidates(plugin_root: Path, plugin_abs: Path) -> list[Path] | None:
-    try:
-        repo = Repo(plugin_abs, search_parent_directories=True)
-    except (InvalidGitRepositoryError, NoSuchPathError):
-        return None
-    repo_root = Path(repo.working_tree_dir).resolve() if repo.working_tree_dir is not None else None
-    plugin_real = plugin_root.resolve()
-    if repo_root is None or not plugin_real.is_relative_to(repo_root):
-        return None
-    rel_prefix = plugin_real.relative_to(repo_root).as_posix()
-    ls_args = ["-z", "--cached", "--others", "--exclude-standard"]
-    if rel_prefix != ".":
-        ls_args.extend(["--", f":(literal){rel_prefix}"])
-    try:
-        raw = repo.git.ls_files(*ls_args, stdout_as_string=False, strip_newline_in_stdout=False)
-        if not isinstance(raw, bytes):
-            return None
-        return [
-            plugin_abs / (repo_root / os.fsdecode(item)).relative_to(plugin_real) for item in raw.split(b"\0") if item
-        ]
-    except (GitCommandError, ValueError):
-        return None
-
-
-def _iter_plugin_candidate_paths(plugin_root: Path) -> list[Path]:
-    """Return candidate paths under *plugin_root* via git index/worktree or pruned os.walk."""
-    plugin_abs = Path(os.path.normpath(plugin_root.absolute()))
-    git_candidates = _iter_git_plugin_candidates(plugin_root, plugin_abs)
-    if git_candidates is not None:
-        return git_candidates
-
-    candidates: list[Path] = []
-    for dirpath, dirnames, filenames in os.walk(plugin_root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if d not in EXCLUDED_DIR_NAMES]
-        base = Path(dirpath)
-        candidates.extend(base / name for name in filenames)
-    return candidates
-
-
-def enumerate_plugin_source_files(plugin_root: Path) -> list[SourceEntry]:
-    """Enumerate regular non-symlinked source files in *plugin_root* with worktree byte sizes.
-
-    Uses ``git`` tracked + untracked-non-ignored files when inside a Git
-    repository, or ``os.walk(followlinks=False)`` otherwise, applying
-    ``EXCLUDED_DIR_NAMES`` and ``.pluginvalidatorignore`` uniformly on both
-    branches and skipping symlinks (files and intermediate directories) via
-    ``lstat()``.
-    """
-    if not plugin_root.is_dir():
-        return []
-    plugin_abs = Path(os.path.normpath(plugin_root.absolute()))
-    ignore_patterns = _load_ignore_patterns()
-    entries: list[SourceEntry] = []
-    seen_rel: set[str] = set()
-
-    for candidate in _iter_plugin_candidate_paths(plugin_root):
-        candidate_abs = Path(os.path.normpath(candidate.absolute()))
-        if not candidate_abs.is_relative_to(plugin_abs):
-            continue
-        rel_obj = candidate_abs.relative_to(plugin_abs)
-        rel_path = rel_obj.as_posix()
-        if not rel_path or rel_path == "." or rel_path in seen_rel:
-            continue
-        if any(part in EXCLUDED_DIR_NAMES for part in PurePath(rel_path).parts[:-1]):
-            continue
-        if _has_symlink_component(plugin_abs, rel_obj):
-            continue
-        if ignore_patterns and _is_ignored(candidate, ignore_patterns):
-            continue
-        try:
-            st = candidate.lstat()
-        except OSError:
-            continue
-        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
-            continue
-        seen_rel.add(rel_path)
-        entries.append(SourceEntry(path=candidate, rel_path=rel_path, size_bytes=st.st_size))
-
-    return sorted(entries, key=lambda entry: entry.rel_path)
 
 
 # ---------------------------------------------------------------------------
@@ -595,13 +374,6 @@ def _discover_bare_paths(directory: Path) -> list[Path]:
 # ---------------------------------------------------------------------------
 
 
-def _adapter_plugin_layouts(adapter: PlatformAdapter) -> tuple[PluginLayout, ...]:
-    """Return optional plugin layouts without extending PlatformAdapter."""
-    if isinstance(adapter, PlatformPluginDiscovery):
-        return adapter.plugin_layouts()
-    return ()
-
-
 def _plugin_layout_matches(directory: Path, adapter: PlatformAdapter) -> list[tuple[Path, Path, PluginLayout]]:
     """Return (root, manifest, layout) triples owned by one adapter."""
     matches: list[tuple[Path, Path, PluginLayout]] = []
@@ -616,10 +388,8 @@ def _plugin_layout_matches(directory: Path, adapter: PlatformAdapter) -> list[tu
             # provider overlay such as .claude-plugin/plugin.json or
             # .cursor-plugin/plugin.json is not another portable plugin rooted
             # inside that hidden metadata directory.
-            if (
-                marker_parts == ("plugin.json",)
-                and manifest.parent.name.startswith(".")
-                and manifest.parent.name.endswith("-plugin")
+            if _is_bare_plugin_manifest(layout.manifest_path) and _is_overlay_metadata_dir(
+                manifest.parent.name, _layout_manifest_paths()
             ):
                 continue
             root = manifest

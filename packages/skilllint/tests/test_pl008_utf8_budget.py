@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 
 from skilllint.limits import MAX_DEPENDENCY_LOCK_BYTES, MAX_SOURCE_FILE_BYTES
 from skilllint.models import SourceEntry
+from skilllint.plugin_source_tree import enumerate_plugin_source_files
 from skilllint.plugin_validator import (
     ComplexityValidator,
     DescriptionValidator,
@@ -24,7 +25,6 @@ from skilllint.plugin_validator import (
     app,
 )
 from skilllint.rules.pl_series import check_pl008, check_plugin_markdown_utf8
-from skilllint.scan_runtime import enumerate_plugin_source_files
 
 
 class TestNonUtf8CrashFixAndFm002Dedup:
