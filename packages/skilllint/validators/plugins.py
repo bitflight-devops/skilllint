@@ -690,7 +690,9 @@ class PluginSourceBudgetValidator:
                 effective_entry_policy = policy
             else:
                 entry_policy, _ = _resolve_policy(entry.path, file_policy_cache)
-                effective_entry_policy = merge_cli_preset(entry_policy, policy.cli_preset if policy is not None else None)
+                effective_entry_policy = merge_cli_preset(
+                    entry_policy, policy.cli_preset if policy is not None else None
+                )
             if not is_rule_enabled("PL008", effective_entry_policy):
                 continue
             max_bytes = effective_entry_policy.thresholds.get("PL008", MAX_SOURCE_FILE_BYTES)

@@ -607,6 +607,8 @@ def strip_negative_clauses(description: str) -> str:
         else:
             # If the exclusion is preceded by positive text, keep the positive prefix.
             prefix = cleaned[: match.start()].rstrip(" ,;:-").strip()
+            # Strip trailing conjunctions like ", but", ", and", "; however"
+            prefix = re.sub(r"(?i)\b(?:but|and|however|yet)\s*$", "", prefix).rstrip(" ,;:-").strip()
             if prefix:
                 kept.append(prefix)
     return " ".join(kept)

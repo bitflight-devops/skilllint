@@ -77,9 +77,13 @@ def evaluate_cross_skill_checks(
             if "SK" not in series and ALL_RULE_SERIES not in series:
                 return
 
-    collections, all_skill_paths = _collect_skill_profiles(results)
-    if not any(session.is_enabled("SK011", p) or session.is_enabled("SK012", p) for p in all_skill_paths):
+    skill_paths = [
+        p for rk in results if (p := _ignore_path(rk)).name == "SKILL.md" and p.is_file() and not p.is_symlink()
+    ]
+    if not any(session.is_enabled("SK011", p) or session.is_enabled("SK012", p) for p in skill_paths):
         return
+
+    collections, _ = _collect_skill_profiles(results)
 
     for items in collections.values():
         active = [(k, p, fm) for k, p, fm in items if not p.disable_model_invocation and bool(p.description.strip())]
