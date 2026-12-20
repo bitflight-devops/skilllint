@@ -681,6 +681,7 @@ def _collect_validator_results(
     config_root: Path | None,
     ignore_config: IgnoreConfig,
     policy: ValidationPolicy | None = None,
+    policy_cache: dict[str, tuple[ValidationPolicy, Path | None]] | None = None,
     raw_codes_out: set[str] | None = None,
 ) -> list[tuple[str, ValidationResult]]:
     """Run each validator and collect results, applying ignore filtering.
@@ -706,8 +707,10 @@ def _collect_validator_results(
     seen_fm002_paths: set[str] = set()
     for validator in validators:
         name = type(validator).__name__
-        if policy is not None and isinstance(
-            validator, (ComplexityValidator, AsSeriesValidator, MarkdownProseValidator, PluginSourceBudgetValidator)
+        if isinstance(validator, MarkdownProseValidator):
+            result = validator.validate(path, policy, policy_cache=policy_cache)
+        elif policy is not None and isinstance(
+            validator, (ComplexityValidator, AsSeriesValidator, PluginSourceBudgetValidator)
         ):
             result = validator.validate(path, policy)
         else:
@@ -853,6 +856,7 @@ def _validate_selected_path(
         config_root=config_root,
         ignore_config=ignore_config,
         policy=policy,
+        policy_cache=policy_cache,
         raw_codes_out=raw_codes if fix else None,
     )
 
@@ -874,17 +878,17 @@ def _validate_selected_path(
                 path = outcome.path
                 ignore_config, config_root = _resolve_ignore_config(path, cache)
                 policy, _policy_root = _resolve_policy(path, policy_cache)
-                policy = merge_cli_preset(
-                    ValidationPolicy(
-                        policy.thresholds, policy.severity, ignore_config, preset=policy.preset, enable=policy.enable
-                    ),
-                    preset,
-                )
+                policy = merge_cli_preset(replace(policy, ignore=ignore_config), preset)
 
             # Re-validate after fixes, at the path the file has now
             if outcome.applied:
                 validator_results = _collect_validator_results(
-                    validators, path, config_root=config_root, ignore_config=ignore_config, policy=policy
+                    validators,
+                    path,
+                    config_root=config_root,
+                    ignore_config=ignore_config,
+                    policy=policy,
+                    policy_cache=policy_cache,
                 )
 
     return {path: validator_results}
