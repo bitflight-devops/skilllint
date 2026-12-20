@@ -60,15 +60,33 @@ def injected_commands(content: str, body_start: int = 0) -> Iterator[InjectedCom
     },
 )
 def check_cb001(content: str, path: Path, *, body_start: int = 0, shell: str | None = None) -> list[ValidationIssue]:
-    """## CB001 — Forbidden literal character in an injected command
+    r"""## CB001 — Forbidden literal character in an injected command
 
-    Claude Code refuses a command containing a raw control character other
-    than tab/newline. PowerShell also refuses U+FEFF and U+180E. Check original
-    inline and fenced command text without executing it or predicting values
-    that arguments/environment substitution might introduce at runtime.
+    ## What it does
+    Checks inline (`!command`) and fenced (` ```! `) injected shell commands
+    for raw control characters other than tab or newline, and for PowerShell-only
+    refused characters (`U+FEFF`, `U+180E`) when `shell="powershell"`.
 
-    PowerShell-only characters are warnings: shell selection also depends on
-    tool availability. Raw control characters are errors for either shell.
+    ## Why is this bad?
+    Claude Code refuses to run injected commands that contain forbidden control
+    characters, causing skill preprocessing to fail before the prompt reaches
+    the model.
+
+    ## Example
+    Generate an inline injected command containing a literal ASCII BEL (`\x07`):
+
+    ```python
+    skill_md = '---\nname: my-skill\ndescription: Use for status checks.\n---\n\n!`echo "hello\x07"`\n'
+    ```
+
+    Use instead:
+
+    ```markdown
+    !`echo "hello"`
+    ```
+
+    ## References
+    - [Claude Code errors: no shell command was run](https://code.claude.com/docs/en/errors.md#no-shell-command-was-run)
     """
     issues: list[ValidationIssue] = []
     for command in injected_commands(content, body_start):
@@ -181,13 +199,36 @@ def _specifier_problem(tool: str, specifier: str) -> str | None:
 def check_cb002(allowed_tools: tuple[str, ...], disallowed_tools: tuple[str, ...]) -> list[ValidationIssue]:
     """## CB002 — Malformed or ineffective skill permission rule
 
-    Check documented Tool/Tool(specifier) structure and known no-effect forms
-    in allowed-tools: unsupported allow globs, WebSearch specifiers, file-path rules written for
-    Write/Glob/Grep rather than Edit/Read, and MCP allow specifiers. Preserve
-    spaces/commas inside parentheses, arbitrary custom tool names and legal
-    deny globs. Specifier no-op checks do not assume disallowed-tools pool
-    removal follows allow-rule semantics. This rule does not establish
-    effective runtime permission.
+    ## What it does
+    Checks `allowed-tools` and `disallowed-tools` entries for malformed
+    `Tool(specifier)` syntax and known no-effect `allowed-tools` forms (such as
+    `WebSearch(...)`, path specifiers on `Write`/`Glob`/`Grep`, unsupported
+    allow globs, or MCP allow specifiers).
+
+    ## Why is this bad?
+    Malformed or no-effect permission rules are silently ignored or fail to
+    grant the intended tool access, leaving the skill either blocked at runtime
+    or broader than intended.
+
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    allowed-tools: Write(src/*)
+    ---
+    ```
+
+    Use instead:
+
+    ```yaml
+    ---
+    name: my-skill
+    allowed-tools: Edit(src/*)
+    ---
+    ```
+
+    ## References
+    - [Claude Code permissions: permission rule syntax](https://code.claude.com/docs/en/permissions.md#permission-rule-syntax)
     """
     issues: list[ValidationIssue] = []
     for field, values, allow in (("allowed-tools", allowed_tools, True), ("disallowed-tools", disallowed_tools, False)):

@@ -275,33 +275,43 @@ def _ingest_agent_frontmatter_for_pa001(
     authority={"origin": "anthropic.com", "reference": _DOCS_SUBAGENTS_PLUGIN_SCOPE},
 )
 def check_pa001(path: Path) -> ValidationResult:
-    """PA001 — Restricted frontmatter fields in plugin agent.
+    """## PA001 — Restricted frontmatter fields in plugin agent
 
-    Plugin agents (sub-agents) have restrictions on ``hooks``, ``mcpServers``,
-    and ``permissionMode`` in their SKILL.md frontmatter:
+    ## What it does
+    Checks plugin-packaged sub-agent frontmatter for `permissionMode` (error),
+    `hooks` (warning), and `mcpServers` (warning when inline or missing from
+    plugin-level `.mcp.json` / `plugin.json`).
 
-    - ``permissionMode`` → **error**: Anthropic ignores it for plugin agents; skilllint
-      errors so authors do not assume the mode applies.
-    - ``hooks`` → **warning**: Anthropic ignores it at load; always emitted with
-      guidance based on plugin ``hooks/hooks.json`` coverage.
-    - ``mcpServers`` → **warning** with cross-checking against plugin-level
-      ``.mcp.json`` and ``plugin.json``:
-      - inline definitions → warn, suggest ``.mcp.json``
-      - string references found in plugin config → silenced
-      - string references not found → warn
+    ## Why is this bad?
+    Claude Code ignores `permissionMode`, `hooks`, and inline `mcpServers` on
+    plugin-packaged sub-agents for security reasons, so authors who configure
+    them in agent frontmatter will have those settings silently dropped.
 
-    Source: https://docs.anthropic.com/en/docs/claude-code/sub-agents.md#choose-the-subagent-scope
+    ## Example
+    ```yaml
+    ---
+    name: security-reviewer
+    permissionMode: bypassPermissions
+    hooks:
+      PreToolUse: []
+    ---
+    ```
 
-    Args:
-        path: Path to plugin directory (must contain .claude-plugin/plugin.json).
+    Use instead:
 
-    Returns:
-        ValidationResult with errors/warnings for restricted fields found.
+    ```yaml
+    ---
+    name: security-reviewer
+    ---
+    ```
 
-    Fix:
-    - ``hooks`` → move to ``hooks/hooks.json`` at plugin root
-    - ``mcpServers`` → move to ``.mcp.json`` / ``plugin.json`` at plugin root
-    - ``permissionMode`` → remove, or copy agent to ``.claude/agents/`` or ``~/.claude/agents/``; or use session-wide ``permissions.allow`` in settings
+    ## Fix
+    - Move `hooks` to `hooks/hooks.json` at the plugin root.
+    - Move `mcpServers` to `.mcp.json` or `plugin.json` at the plugin root.
+    - Remove `permissionMode` (or move the agent to `.claude/agents/` or `~/.claude/agents/`).
+
+    ## References
+    - [Claude Code sub-agents: choose the subagent scope](https://docs.anthropic.com/en/docs/claude-code/sub-agents.md#choose-the-subagent-scope)
     """
     from skilllint.plugin_layouts import resolve_claude_manifest_targets  # noqa: PLC0415
 

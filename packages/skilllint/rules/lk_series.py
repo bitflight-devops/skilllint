@@ -424,50 +424,24 @@ def _resolve_claude_variables(url: str, skill_dir: Path, plugin_root: Path | Non
 def check_lk001(content: str, path: Path) -> list[ValidationIssue]:
     """## LK001 — Broken internal link
 
-    A relative markdown link in `SKILL.md` points to a file that does not
-    exist on the filesystem. Inline links (with or without a title), link
-    reference definitions (``[label]: path "title"``) and the ``href``/``src``
-    attributes of raw HTML tags are all checked: a missing ``<img src>``
-    target is as broken as a missing ``[text](path)`` target. The destination is decoded
-    as a Markdown renderer decodes it (backslash escapes, character
-    references, then percent-encoding), so ``my%20file.md`` names
-    ``my file.md``.  Broken links prevent readers and tools from
-    following references and indicate stale documentation.
+    ## What it does
+    Checks relative Markdown links, reference definitions, and HTML `href`/`src`
+    attributes in a file and reports targets that do not exist on disk.
 
-    **Source:** `InternalLinkValidator` in `validators/rule_series.py` — resolves
-    each relative link path against the `SKILL.md` parent directory and
-    checks for existence via ``Path.exists()``.
+    ## Why is this bad?
+    Broken internal links prevent agents and readers from loading referenced
+    supporting files, scripts, or documentation.
 
-    Links containing Claude Code's documented ``${CLAUDE_SKILL_DIR}`` and
-    ``${CLAUDE_PLUGIN_ROOT}`` substitution variables are resolved before the
-    existence check (see `code.claude.com/docs/en/skills.md
-    #available-string-substitutions`). Links containing any other
-    unexpanded ``${...}`` token (e.g. ``${CLAUDE_PROJECT_DIR}``,
-    ``${CLAUDE_PLUGIN_DATA}``, or an unrecognized variable) are skipped —
-    skilllint has no static basis for resolving those targets and no basis
-    for asserting they are broken.
-
-    **Fix:** Either create the missing file at the referenced path, or
-    correct the link to point to an existing file:
-
+    ## Example
     ```markdown
-    <!-- Before (file does not exist) -->
-    See [Reference](./references/missing-file.md)
-
-    <!-- After (file exists) -->
-    See [Reference](./references/existing-file.md)
+    See [setup guide](references/missing-guide.md) for details.
     ```
 
-    Args:
-        content: Raw markdown body of the file being checked.
-        path: Path to the file the links live in; relative links resolve
-            against its parent directory.
+    Use instead:
 
-    Returns:
-        One issue per relative link whose target does not exist on disk;
-        empty when every link resolves.
-
-    <!-- examples: LK001 -->
+    ```markdown
+    See [setup guide](references/setup-guide.md) for details.
+    ```
     """
     issues: list[ValidationIssue] = []
     # Resolve to absolute up front: callers (pre-commit, in particular) pass
@@ -534,97 +508,37 @@ _LK004_COPIED_PLUGINS_URL = "https://code.claude.com/docs/en/plugins/loading.md#
 def check_lk004(content: str, path: Path, plugin_root: Path) -> list[ValidationIssue]:
     r"""## LK004 — Link may dangle at runtime when the plugin is installed
 
-    An observation, reported at ``info`` level so it never fails a check. A
-    markdown link that an agent reads from an installed plugin points
-    somewhere the installed copy may not reach. Linking outside the plugin is
-    a legitimate choice; the rule only says the reference may dangle at
-    runtime when the plugin is installed. Two cases are reported:
+    ## What it does
+    Checks relative links inside a plugin that resolve outside the plugin root
+    directory (for example via `../` traversal), as well as relative links in
+    `agents/*.md` or `commands/*.md` that omit `${CLAUDE_PLUGIN_ROOT}` and
+    resolve against the user's project root instead of the plugin.
 
-    - Under ``skills/``: a link whose target resolves outside the plugin
-      root, whether or not the target exists. A relative link resolves
-      against the linking file's own directory (``SKILL.md`` against its
-      skill directory, ``references/*.md`` against ``references/``), so it
-      escapes by climbing past the root (``../../../rules/x.md``). A
-      root-absolute link (``/docs/x.md``) is always outside.
-    - Under ``agents/`` and ``commands/``: any relative link. These bodies
-      are injected as prompts that run in the user's project, not the
-      plugin: an agent file's body "becomes the system prompt" and "a
-      subagent starts in the main conversation's current working directory"
-      (`code.claude.com/docs/en/sub-agents.md`), and a command body runs in
-      the main conversation. So a relative link resolves against the
-      project root. ``${CLAUDE_PLUGIN_ROOT}`` links and root-absolute links
-      there are checked as under ``skills/``.
+    ## Why is this bad?
+    Claude Code copies plugins into a cache directory on installation, so links
+    escaping the plugin root—or bare relative links inside agent/command
+    bodies—dangle at runtime.
 
-    **Authority:** skilllint's own observation, grounded in plugin
-    self-containment. Claude Code copies a marketplace plugin into
-    ``~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`` at install
-    and loads that copy; "Files outside the plugin directory aren't copied"
-    (`code.claude.com/docs/en/plugins/loading.md#in-place-and-copied-plugins`).
-    Codex installs a plugin into
-    ``~/.codex/plugins/cache/$MARKETPLACE_NAME/$PLUGIN_NAME/$VERSION/`` and
-    "loads the installed copy from that cache path"
-    (`developers.openai.com/codex/plugins/build.md#how-local-marketplaces-work`).
-    No vendor doc states a rule about Markdown links. Cursor is not covered: its plugin docs do not say that only
-    the plugin directory is installed.
-
-    **Scope:** the ``*.md`` files under ``agents/``, ``skills/`` and
-    ``commands/`` of a plugin root, a directory that holds
-    ``.claude-plugin/plugin.json`` or ``.codex-plugin/plugin.json``. Those
-    are the files an agent reads from the installed copy. READMEs,
-    ``CLAUDE.md``, ``AGENTS.md``, ``docs/`` and ADRs are read in the source
-    repository and are not checked. The walk skips ``.git``,
-    ``node_modules``, ``.venv``, files excluded by ``.pluginvalidatorignore``
-    or git, and observations a path-scoped ignore config suppresses for the
-    linking file. The rule runs when skilllint validates the plugin itself: the
-    plugin directory, a tree containing it, or its manifest. Passing only one
-    Markdown file does not run it. A standalone skill with neither manifest
-    has no plugin root, is not copied into a plugin cache, and is not checked.
-
-    Paths are compared lexically, after ``..`` segments are collapsed and
-    without following symlinks, so a symlink inside the plugin does not
-    count as an escape. Links are found the same way as LK001: inline links
-    (a title is not part of the path), link reference definitions
-    (``[label]: path "title"``), and the ``href``/``src`` attributes of raw
-    HTML such as ``<a href>`` and ``<img src>``, since a file outside the
-    plugin is missing from the cache whatever syntax links to it. Code
-    blocks and inline code are skipped, and URLs, ``#anchor`` links and
-    ``//host`` links are ignored. A destination is decoded as a Markdown
-    renderer decodes it before it is resolved: backslash escapes (not in
-    HTML attributes) and character references first (``\.\./`` and
-    ``&#46;&#46;/`` both become ``../``), then percent-encoding (``%2E%2E/``).
-    In an HTML ``href``/``src``, ``\`` separates path segments as ``/`` does,
-    as a browser's URL parser reads it (``..\..\x.md`` escapes); in a
-    Markdown destination a ``\`` left after unescaping is a literal
-    character, which CommonMark renderers emit as ``%5C``.
-    ``${CLAUDE_PLUGIN_ROOT}`` and
-    ``${CLAUDE_SKILL_DIR}`` are substituted as in LK001;
-    ``${CLAUDE_SKILL_DIR}`` becomes the linking file's own directory. A link
-    with any other ``${...}`` token is skipped.
-
-    **If the reference must work once installed:** move or copy the target
-    into the plugin and link to it there (in an agent file, through
-    ``${CLAUDE_PLUGIN_ROOT}``), or link to a published URL:
+    ## Example
+    In `skills/my-skill/SKILL.md` (escaping plugin root) or `agents/reviewer.md`
+    (bare relative link):
 
     ```markdown
-    <!-- May dangle once installed -->
-    See [Rules](../../rules/python.md)
-
-    <!-- Inside the plugin -->
-    See [Rules](./references/python.md)
+    See [shared helper](../../shared/helper.md) or [notes](references/notes.md).
     ```
 
-    Args:
-        content: Raw markdown body of the file being checked.
-        path: Path to the file the links live in; relative links resolve
-            against its parent directory.
-        plugin_root: The plugin root directory the links must stay inside.
+    Use instead:
 
-    Returns:
-        One ``info`` issue per reported link (see the two cases above), with
-        ``field`` set to the file path relative to *plugin_root* and
-        ``line`` set to the link's line in *content*.
+    ```markdown
+    <!-- Inside skills/my-skill/SKILL.md -->
+    See [shared helper](references/helper.md).
 
-    <!-- examples: LK004 -->
+    <!-- Inside agents/reviewer.md or commands/run.md -->
+    See [notes](${CLAUDE_PLUGIN_ROOT}/references/notes.md).
+    ```
+
+    ## References
+    - [Claude Code Plugins: In-place and copied plugins](https://code.claude.com/docs/en/plugins/loading.md#in-place-and-copied-plugins)
     """
     issues: list[ValidationIssue] = []
     root = Path(os.path.normpath(plugin_root.absolute()))

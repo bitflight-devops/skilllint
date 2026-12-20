@@ -61,27 +61,27 @@ _FIELD_RE = re.compile(r"^\s*(\w+)\s*=", re.MULTILINE)
 def check_cx001(content: str) -> list[ValidationIssue]:
     """## CX001 — AGENTS.md content is empty
 
-    The ``AGENTS.md`` file exists but contains no non-whitespace content.
-    Codex requires ``AGENTS.md`` to be non-empty so that it can provide
-    agent context and instructions to the model.
+    ## What it does
+    Checks that `AGENTS.md` contains non-whitespace content.
 
-    **Source:** Codex CLI README — ``AGENTS.md`` must exist and contain
-    non-empty content.
-    ``https://github.com/openai/codex`` (codex-cli/README.md)
+    ## Why is this bad?
+    An empty `AGENTS.md` file provides no agent context or instructions to
+    Codex.
 
-    **Fix:** Add meaningful agent context to ``AGENTS.md``:
+    ## Example
+    ```markdown
+    ```
+
+    Use instead:
 
     ```markdown
     # Agent Instructions
 
-    You are an assistant working in this repository...
+    You are an assistant working in this repository.
     ```
 
-    Returns:
-        A single-element list with an error issue when the content is empty
-        or whitespace-only; empty list when the file has non-empty content.
-
-    <!-- examples: CX001 -->
+    ## References
+    - [OpenAI Codex](https://github.com/openai/codex)
     """
     if not content.strip():
         return [
@@ -111,35 +111,27 @@ def check_cx001(content: str) -> list[ValidationIssue]:
 def check_cx002(content: str, schema: dict[str, object]) -> list[ValidationIssue]:
     """## CX002 — Unknown field in prefix_rule() block
 
-    A ``prefix_rule()`` call in a ``.rules`` file contains a field that is
-    not declared in the Codex provider schema's ``prefix_rule.fields``
-    object. Unknown fields are not recognised by the Codex execution policy
-    engine and will be silently ignored or cause parse errors.
+    ## What it does
+    Checks `prefix_rule()` calls in `.rules` files for fields not declared in
+    the Codex provider schema's `prefix_rule.fields` object.
 
-    **Source:** Codex execution policy schema ``codex/v1.json`` —
-    ``file_types.prefix_rule.fields`` object.
-    Audited from ``codex-rs/execpolicy/README.md``.
+    ## Why is this bad?
+    Unknown fields are not recognized by the Codex execution policy engine
+    and are silently ignored or cause parse errors.
 
-    **Fix:** Remove the unknown field, or check for a typo in the field name.
-    Known fields are listed in the error message:
-
-    ```
-    # Before (unknown field)
-    prefix_rule(
-        pattern="*.py",
-        owner="backend-team",  # not a valid field
-    )
-
-    # After
-    prefix_rule(pattern="*.py", decision="allow")
+    ## Example
+    ```python
+    prefix_rule(pattern=["git", "status"], owner="backend-team")
     ```
 
-    Returns:
-        List of error issues, one per unknown field found across all
-        ``prefix_rule()`` blocks; empty when all fields are known or the
-        schema has no ``fields`` object.
+    Use instead:
 
-    <!-- examples: CX002 -->
+    ```python
+    prefix_rule(pattern=["git", "status"], decision="allow")
+    ```
+
+    ## References
+    - [OpenAI Codex](https://github.com/openai/codex)
     """
     fields_val: object = schema.get("fields", {})
     if not isinstance(fields_val, dict):

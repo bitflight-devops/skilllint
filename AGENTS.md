@@ -44,6 +44,7 @@ Review the complete diff against this `AGENTS.md` before committing.
 - Confirm every changed line is required by the defined outcome and complies with the repository instructions above.
 - Identify every new constraint, threshold, default, prohibition, workflow step, fallback, abstraction, or policy introduced by the diff. Keep it only when its existence is justified by the user requirement, repository evidence, an applicable external contract, or measured behavior; otherwise remove or demote it to an explicitly labeled hypothesis or experiment parameter.
 - Remove unrelated cleanup, duplicated guidance, speculative flexibility, and implementation detail that does not earn its maintenance cost.
+- When adding or modifying any rule in `packages/skilllint/rules/`, verify the Ruff-style rule documentation contract (`uv run python scripts/check_rule_docs.py`) and inspect `uv run skilllint rule <CODE>` against the review rubric in `docs/maintainer-extension-guide.md`.
 - Re-run affected verification when the diff review changes behavior.
 
 Do not commit while a known unjustified constraint or instruction-compliance violation remains in the diff.
@@ -72,6 +73,7 @@ Use the narrowest owner that matches the change before searching broadly.
 | path selection and discovery | `packages/skilllint/scan_runtime.py` |
 | individual lint rules | `packages/skilllint/rules/` |
 | rule metadata and catalog | `packages/skilllint/rule_registry.py` |
+| rule documentation parsing, validation, and rendering | `packages/skilllint/rule_docs.py` |
 | provider behavior | `packages/skilllint/adapters/` |
 | untrusted external structures | `packages/skilllint/boundary/` |
 | provider schemas | `packages/skilllint/schemas/` |

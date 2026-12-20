@@ -1,0 +1,9 @@
+[fixture]
+rule_id = "SK011"
+tier = 1
+description = "Sibling skills in a multi-skill collection include explicit negative-exclusion clauses"
+
+[[variants]]
+name = "with-negative-exclusion"
+kind = "passing"
+expected_count = 0

@@ -305,24 +305,25 @@ def claude_validation_failure_issue(stdout: str, stderr: str) -> ValidationIssue
 def check_pl001(claude_output: str) -> list[ValidationIssue]:
     r"""## PL001 — Missing plugin.json file
 
-    The ``.claude-plugin/plugin.json`` file is absent from the plugin
-    directory.  Without ``plugin.json``, Claude Code cannot register or
-    load the plugin and ``claude plugin validate`` will fail.
+    ## What it does
+    Reports when `.claude-plugin/plugin.json` is absent from a plugin
+    directory, based on `claude plugin validate` output.
 
-    Detection is **subprocess-derived only**: the combined stdout/stderr of
-    ``claude plugin validate`` is matched against
-    ``missing.*plugin\.json|plugin\.json.*not found``.  There is no direct
-    filesystem detector — ``PluginStructureValidator`` reaches this rule only
-    after ``find_plugin_dir`` has already located a directory containing
-    ``.claude-plugin/plugin.json``.
+    ## Why is this bad?
+    Without `.claude-plugin/plugin.json`, Claude Code cannot register or load
+    the plugin, and `claude plugin validate` fails.
 
-    ``PL001`` is additionally reused by ``PluginStructureValidator`` as the
-    code on several *informational* "validation skipped" messages (nested CLI
-    session, Claude CLI absent, CLI failed to start).  Those are emitted by the
-    validator, not by this function, and carry ``severity="info"``.
+    ## Example
+    ```text
+    my-plugin/
+    └── skills/
+        └── my-skill/
+            └── SKILL.md
+    ```
 
-    **Fix:** Create a ``.claude-plugin/plugin.json`` file with the required
-    fields:
+    Use instead:
+
+    Add `my-plugin/.claude-plugin/plugin.json`:
 
     ```json
     {
@@ -331,13 +332,8 @@ def check_pl001(claude_output: str) -> list[ValidationIssue]:
     }
     ```
 
-    Args:
-        claude_output: Combined stdout/stderr from ``claude plugin validate``.
-
-    Returns:
-        One error issue when the missing-manifest pattern matches, else empty.
-
-    <!-- examples: PL001 -->
+    ## References
+    - [Claude Code Plugin Manifest Reference](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)
     """
     return _claude_output_issues("PL001", claude_output)
 
@@ -634,44 +630,31 @@ def _check_plugin_manifest(path: Path) -> list[ValidationIssue]:
 def check_pl002(plugin_json_path: Path | None = None, claude_output: str = "") -> list[ValidationIssue]:
     """## PL002 — Invalid JSON syntax in plugin.json or marketplace.json
 
-    The ``plugin.json`` or ``marketplace.json`` file contains malformed JSON
-    that cannot be parsed, or ``plugin.json`` does not contain a JSON object.
-    Claude Code and ``claude plugin validate`` both require valid JSON objects.
+    ## What it does
+    Checks that `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`
+    contain valid JSON objects with conforming field types and component shapes.
 
-    PL002 has two detection sources, and this function owns both:
+    ## Why is this bad?
+    Malformed JSON, non-object roots, or invalid field types prevent Claude
+    Code and `claude plugin validate` from loading the plugin manifest.
 
-    - **Direct** — ``plugin_json_path`` enters the strict JSON-object boundary;
-      unreadable files, invalid JSON, and non-object roots produce the issue.
-    - **Subprocess** — ``claude_output`` is matched against
-      ``invalid.*json|json.*syntax|parse.*error``.
-
-    Local manifest contract checks also report PL002 for invalid field types,
-    command-map entries, or component file/directory shapes. They are collected
-    through ``_check_plugin_manifest``.
-
-    Further PL002 emissions live outside this function because they are
-    orchestration outcomes rather than rule detection: ``check_pl006`` reports
-    PL002 when ``marketplace.json`` itself cannot be read or decoded, and
-    ``PluginStructureValidator`` reports PL002 when the subprocess times out or
-    when a failed run matches no pattern at all (see
-    ``claude_validation_failure_issue``).
-
-    **Fix:** Validate and repair the JSON syntax:
-
-    ```bash
-    python3 -m json.tool .claude-plugin/plugin.json
-    python3 -m json.tool .claude-plugin/marketplace.json
+    ## Example
+    ```json
+    {
+      "name": "my-plugin",
+    }
     ```
 
-    Args:
-        plugin_json_path: ``plugin.json`` to parse, or None to skip the direct check.
-        claude_output: Combined stdout/stderr from ``claude plugin validate``.
+    Use instead:
 
-    Returns:
-        One error issue per detection source that fires; empty when the
-        manifest parses and the output matches no JSON-syntax pattern.
+    ```json
+    {
+      "name": "my-plugin"
+    }
+    ```
 
-    <!-- examples: PL002 -->
+    ## References
+    - [Claude Code Plugin Manifest Reference](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)
     """
     issues: list[ValidationIssue] = []
 
@@ -701,32 +684,35 @@ def check_pl002(plugin_json_path: Path | None = None, claude_output: str = "") -
 def check_pl003(claude_output: str = "", *, manifest: dict[str, JsonValue] | None = None) -> list[ValidationIssue]:
     """## PL003 — Missing, invalid, or reserved plugin name
 
-    The manifest needs a nonempty string ``name`` without spaces, ``@``,
-    ``:``, path separators, control characters, or bidirectional formatting.
-    Names that impersonate Anthropic plugins produce the authoritative
-    validator's error or warning.
-    See https://code.claude.com/docs/en/plugins/manifest-reference.md#name.
+    ## What it does
+    Checks that `plugin.json` defines a nonempty string `name` without spaces,
+    `@`, `:`, path separators, control characters, bidirectional formatting, or
+    reserved Anthropic-impersonating names.
 
-    Detection checks the validated manifest object for ``name`` and also
-    matches combined ``claude plugin validate`` output against
-    ``missing.*required.*field.*name|name.*required``.
+    ## Why is this bad?
+    Claude Code uses `name` as the plugin's unique identifier; missing,
+    malformed, or reserved names cause `claude plugin validate` and plugin
+    installation to fail.
 
-    **Fix:** Add the ``name`` field to ``plugin.json``:
-
+    ## Example
     ```json
     {
-      "name": "my-plugin"
+      "version": "1.0.0"
     }
     ```
 
-    Args:
-        claude_output: Combined stdout/stderr from ``claude plugin validate``.
-        manifest: Validated manifest object, or None to skip direct detection.
+    Use instead:
 
-    Returns:
-        A name error or identity warning, or the matching CLI-pattern error.
+    ```json
+    {
+      "name": "my-plugin",
+      "version": "1.0.0"
+    }
+    ```
 
-    <!-- examples: PL003 -->
+    ## References
+    - [Claude Code Plugin Manifest Reference](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)
+    - [Plugin name field](https://code.claude.com/docs/en/plugins/manifest-reference.md#name)
     """
     if manifest is not None and "name" not in manifest:
         return [
@@ -758,29 +744,34 @@ def check_pl003(claude_output: str = "", *, manifest: dict[str, JsonValue] | Non
 def check_pl004(claude_output: str) -> list[ValidationIssue]:
     r"""## PL004 — Component path does not start with './'
 
-    A component path listed in ``plugin.json`` (skills, agents, or commands
-    array) does not start with ``./``.  Claude Code requires all component
-    paths to be relative paths that begin with ``./`` to prevent accidental
-    absolute-path references.
+    ## What it does
+    Checks that component paths listed in `plugin.json` (`skills`, `agents`,
+    and `commands`) are relative paths beginning with `./`.
 
-    Detection combines local manifest-path inspection with matching the
-    corresponding ``claude plugin validate`` output.
+    ## Why is this bad?
+    Claude Code requires explicit `./`-prefixed relative paths for plugin
+    components to prevent accidental absolute-path or registry-style
+    references; unprefixed paths fail manifest validation.
 
-    **Fix:** Prefix all component paths in ``plugin.json`` with ``./``:
+    ## Example
+    ```json
+    {
+      "name": "my-plugin",
+      "skills": ["skills/my-skill/"]
+    }
+    ```
+
+    Use instead:
 
     ```json
     {
+      "name": "my-plugin",
       "skills": ["./skills/my-skill/"]
     }
     ```
 
-    Args:
-        claude_output: Combined stdout/stderr from ``claude plugin validate``.
-
-    Returns:
-        One error issue when the path-format pattern matches, else empty.
-
-    <!-- examples: PL004 -->
+    ## References
+    - [Claude Code Plugin Manifest Reference](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)
     """
     return _claude_output_issues("PL004", claude_output)
 
@@ -843,34 +834,34 @@ def _check_pl004_manifest_paths(manifest: dict[str, YamlValue], plugin_dir: Path
 def check_pl005(claude_output: str) -> list[ValidationIssue]:
     """## PL005 — Referenced component file does not exist
 
-    A component path registered in ``plugin.json`` points to a file or
-    directory that does not exist on the filesystem.  Claude Code will fail
-    to load the referenced component at runtime.
+    ## What it does
+    Checks that component paths registered in `plugin.json` (hooks, MCP, LSP,
+    output styles, workflows, type declarations, themes, and monitors) resolve
+    to existing files or directories on disk.
 
-    The local manifest checker tests existence for hooks, MCP, LSP, output
-    style, workflow, type declaration, theme, and monitor paths. Skills, agents,
-    and commands have their own registration check (PR002). This function
-    additionally matches ``claude plugin validate`` output against
-    ``file.*does not exist|referenced.*file.*not found|missing.*file``.
+    ## Why is this bad?
+    Dangling component paths in `plugin.json` cause Claude Code to fail when
+    loading the plugin at runtime.
 
-    **Fix:** Either create the missing component at the listed path, or remove
-    its entry from ``plugin.json``:
-
-    ```bash
-    # Create the missing skill
-    mkdir -p skills/my-skill
-    touch skills/my-skill/SKILL.md
-
-    # Or remove the broken reference from plugin.json
+    ## Example
+    ```json
+    {
+      "name": "my-plugin",
+      "hooks": "./hooks/missing-hooks.json"
+    }
     ```
 
-    Args:
-        claude_output: Combined stdout/stderr from ``claude plugin validate``.
+    Use instead:
 
-    Returns:
-        One error issue when the missing-file pattern matches, else empty.
+    ```json
+    {
+      "name": "my-plugin",
+      "hooks": "./hooks/hooks.json"
+    }
+    ```
 
-    <!-- examples: PL005 -->
+    ## References
+    - [Claude Code Plugin Manifest Reference](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)
     """
     return _claude_output_issues("PL005", claude_output)
 
@@ -895,66 +886,47 @@ def check_pl005(claude_output: str) -> list[ValidationIssue]:
 def check_pl006(plugin_dir: Path) -> list[ValidationIssue]:
     """## PL006 — marketplace.json has invalid top-level keys
 
-    The ``marketplace.json`` file contains a top-level key that is not part
-    of the documented Claude Code marketplace schema: ``name``, ``owner``,
-    ``plugins``, ``metadata``, ``$schema``, ``description``, ``version``,
-    ``allowCrossMarketplaceDependenciesOn``, or ``renames`` (see
-    ``MARKETPLACE_JSON_ROOT_KEYS``).
+    ## What it does
+    Checks that `.claude-plugin/marketplace.json` has a JSON object root and
+    only uses documented top-level marketplace keys (`name`, `owner`, `plugins`,
+    `metadata`, `$schema`, `description`, `version`,
+    `allowCrossMarketplaceDependenciesOn`, `renames`).
 
-    **Severity is split by branch**, verified against ``claude plugin
-    validate`` v2.1.263 (issue #145):
+    ## Why is this bad?
+    Unrecognized top-level keys are ignored by Claude Code at load time and
+    emit warnings in `claude plugin validate`, while a non-object root is a
+    structural error that prevents marketplace parsing.
 
-    - Unrecognized/misplaced top-level keys -> **warning**: the vendor CLI
-      reports these under ``warnings`` with ``errors: []`` and exits 0.
-    - A non-object ``marketplace.json`` root -> **error**: a genuine
-      structural defect: the vendor CLI still reports a real error and a
-      non-zero exit for this case.
+    ## Example
+    ```json
+    {
+      "name": "my-catalog",
+      "owner": {"name": "my-org"},
+      "plugins": [],
+      "repository": "https://github.com/my-org/my-plugin"
+    }
+    ```
 
-    Detection is **direct**: ``.claude-plugin/marketplace.json`` is read and
-    decoded, then its root keys are classified by
-    ``analyze_marketplace_root_keys``.  Because the file must be parsed before
-    its keys can be judged, this function also emits **PL002** when the file
-    cannot be read or decoded.
+    Use instead:
 
-    A second, **subprocess-derived** PL006 lives in
-    ``claude_validation_failure_issue``: a failed ``claude plugin validate``
-    run whose output mentions a marketplace with "unrecognized keys" and that
-    matched no PL001-PL005 pattern.
-
-    Missing ``marketplace.json`` is not an issue — most plugins have none.
-
-    **Fix:** There is no auto-fix (github.com/bitflight-devops/skilllint#114:
-    an earlier relocation fix silently rewrote valid files carrying documented
-    root fields).  Correct the file by hand, and correct it two different ways
-    depending on the key (see ``MARKETPLACE_METADATA_RELOCATABLE_KEYS``):
-
-    - A key recognized elsewhere in the plugin ecosystem (``author``,
-      ``homepage``, ``repository``, ``license``, ``keywords``) almost
-      certainly holds real data -- move it under ``metadata`` instead of
-      deleting it:
-
-      ```json
-      {
-        "name": "my-catalog",
-        "owner": {"name": "my-org"},
-        "plugins": [],
-        "metadata": {
-          "repository": "https://github.com/my-org/my-plugin"
-        }
+    ```json
+    {
+      "name": "my-catalog",
+      "owner": {"name": "my-org"},
+      "plugins": [],
+      "metadata": {
+        "repository": "https://github.com/my-org/my-plugin"
       }
-      ```
+    }
+    ```
 
-    - A genuinely unrecognized key (a typo, or a field with no meaning
-      anywhere in the schema) should be removed or renamed.
+    ## Fix
+    Move plugin-ecosystem keys (`author`, `homepage`, `repository`, `license`,
+    `keywords`) under `metadata`, and remove or rename genuinely unrecognized
+    keys.
 
-    Args:
-        plugin_dir: Plugin root directory containing ``.claude-plugin/``.
-
-    Returns:
-        Issues describing an unparseable (PL002) or schema-violating (PL006)
-        ``marketplace.json``; empty when the file is absent or conforming.
-
-    <!-- examples: PL006 -->
+    ## References
+    - [Claude Code Plugin Marketplaces Schema](https://code.claude.com/docs/en/plugin-marketplaces.md#marketplace-schema)
     """
     mp_path = plugin_dir / ".claude-plugin" / "marketplace.json"
     if not mp_path.exists():
@@ -1059,22 +1031,32 @@ def check_pl008(
 ) -> list[ValidationIssue]:
     """## PL008 — Plugin source file exceeds byte budget
 
+    ## What it does
+    Flags regular plugin files exceeding 150,000 bytes and recognized
+    dependency lockfiles exceeding 2,000,000 bytes.
+
+    ## Why is this bad?
     Oversized source, documentation, or vendored files inside a plugin bundle
-    bloat installation payloads and prompt context budgets. Recognized
-    dependency lockfiles receive a higher 2 MB cap; all other regular plugin
-    files default to 150,000 bytes.
+    bloat installation payloads, slow deterministic plugin imports, and waste
+    prompt context budgets.
 
-    **Default:** Off (`default_enabled=False`). Enable with `--preset recommended`
-    or set `"preset": "recommended"` / `"enable": ["PL008"]` in `.skilllint.json`.
-    Configure the source byte threshold via `thresholds.PL008` and optionally
-    promote severity to `"error"` via `severity.PL008`.
+    ## Example
+    ```text
+    my-plugin/
+    ├── .claude-plugin/plugin.json
+    └── assets/vendored-bundle.js   # 320,000 bytes (> 150,000 byte budget)
+    ```
 
-    **Source:** Lint opinion (no upstream spec).
+    Use instead:
 
-    **Fix:** Split large files, exclude vendored artifacts via `.gitignore` or
-    `.pluginvalidatorignore`, or raise `thresholds.PL008` in `.skilllint.json`.
+    ```text
+    my-plugin/
+    ├── .claude-plugin/plugin.json
+    └── .pluginvalidatorignore        # excludes assets/vendored-bundle.js
+    ```
 
-    <!-- examples: PL008 -->
+    ## References
+    - Inspired by [OpenAI Codex Security plugin compatibility check](https://github.com/openai/codex-security/blob/main/.github/scripts/check_plugin_source_compatibility.mts) (opt-in lint opinion; 150,000 B source / 2,000,000 B lockfile limits).
     """
     from skilllint.models import ValidationIssue  # noqa: PLC0415
 

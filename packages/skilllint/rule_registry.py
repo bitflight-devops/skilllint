@@ -156,6 +156,7 @@ class RuleEntry(BaseModel):
     client_load_behavior: ClientLoadBehavior | None = None
     fixable: bool = False
     default_enabled: bool = True
+    registration_only: bool = False
 
 
 # Global registry: rule ID → RuleEntry
@@ -179,6 +180,7 @@ def skilllint_rule(
     client_load_behavior: ClientLoadBehavior | None = None,
     fixable: bool = False,
     default_enabled: bool = True,
+    registration_only: bool = False,
 ) -> Callable[[Callable], Callable]:
     """Decorator to register a validator function as a rule.
 
@@ -233,6 +235,7 @@ def skilllint_rule(
             client_load_behavior=client_load_behavior,
             fixable=fixable,
             default_enabled=default_enabled,
+            registration_only=registration_only,
         )
         RULE_REGISTRY[rule_id.upper()] = entry
         return fn
@@ -297,6 +300,29 @@ def list_rules(
         rules = [r for r in rules if r.severity == severity]
 
     return sorted(rules, key=lambda r: r.id)
+
+
+def resolve_authority_url(authority: RuleAuthority, *, rule_id: str | None = None) -> str | None:
+    """Resolve *authority* into an absolute URL when possible, or return ``None``."""
+    reference = authority.reference
+    if reference is None or not reference.strip():
+        return None
+    normalized = reference
+    if not normalized.startswith(("https://", "http://")):
+        origin = authority.origin.strip()
+        if not origin:
+            if rule_id is not None:
+                _logger.warning(
+                    "Rule %s: authority.reference %r is a relative reference but authority.origin is empty"
+                    " — cannot resolve URL, skipping",
+                    rule_id,
+                    reference,
+                )
+            return None
+        if "://" not in origin:
+            origin = f"https://{origin}"
+        normalized = urljoin(f"{origin.rstrip('/')}/", normalized)
+    return normalized
 
 
 def iter_authority_urls(*, unique: bool = True) -> Iterator[str]:
@@ -369,20 +395,9 @@ def iter_authority_urls(*, unique: bool = True) -> Iterator[str]:
             )
             continue
 
-        normalized = reference
-        if not normalized.startswith(("https://", "http://")):
-            origin = rule.authority.origin.strip()
-            if not origin:
-                _logger.warning(
-                    "Rule %s: authority.reference %r is a relative reference but authority.origin is empty"
-                    " — cannot resolve URL, skipping",
-                    rule.id,
-                    reference,
-                )
-                continue
-            if "://" not in origin:
-                origin = f"https://{origin}"
-            normalized = urljoin(f"{origin.rstrip('/')}/", normalized)
+        normalized = resolve_authority_url(rule.authority, rule_id=rule.id)
+        if normalized is None:
+            continue
 
         if unique:
             if normalized in seen:
@@ -399,6 +414,7 @@ __all__ = [
     "get_rule",
     "iter_authority_urls",
     "list_rules",
+    "resolve_authority_url",
     "rule_authority",
     "skilllint_rule",
 ]

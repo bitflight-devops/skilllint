@@ -106,35 +106,44 @@ def _make_issue(
 def check_fm001(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM001 — Missing required field
 
-    For **agents** (`sub-agents.md`): both `name` and `description` are
-    Required: Yes — missing either is a schema error.
+    ## What it does
+    Checks that `name` and `description` are present and non-empty in
+    frontmatter. For agents, both are errors; for skills, missing `name` or
+    `description` is a warning.
 
-    For **skills** (`skills.md`): `name` is optional (falls back to directory
-    name) and `description` is "Recommended" — missing either is a warning,
-    not a schema error.
+    ## Why is this bad?
+    Without `name` and `description`, clients cannot reliably identify,
+    display, or route the skill or subagent.
 
-    **Source (agents):** sub-agents.md — "name — Required: Yes", "description — Required: Yes"
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    ---
+    ```
 
-    **Source (skills):** skills.md — "name — Required: No (uses directory name)",
-    "description — Required: Recommended"
+    Use instead:
 
-    **Fix:** Add the missing `name` and/or `description` field to the frontmatter.
+    ```yaml
+    ---
+    name: my-skill
+    description: Summarize pull requests concisely
+    ---
+    ```
 
-    **Client behaviour:** the client-implementation guide's lenient-validation
-    bullets cover only the missing/empty-**description** branch of this rule:
+    ## Client behaviour
+    The AgentSkills client-implementation guide's lenient-validation bullets
+    cover only the missing/empty-`description` branch of this rule:
     "Description is missing or empty → skip the skill (a description is
     essential for disclosure), log the error"
     (https://agentskills.io/client-implementation/adding-skills-support#lenient-validation).
     FM001 also fires on a missing `name` and on agent files (where both fields
     are error-severity, not warning) — the guide does not classify those
-    branches, so `client_load_behavior` describes only the description branch,
-    not everything this rule checks.
+    branches, so `client_load_behavior` describes only the description branch.
 
-    Returns:
-        List of ValidationIssue objects, one per missing field; empty when both
-        fields are present and non-empty.
-
-    <!-- examples: FM001 -->
+    ## References
+    - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
+    - [Claude Code Sub-agents](https://docs.anthropic.com/en/docs/claude-code/sub-agents)
     """
     is_agent = file_type == "agent"
     severity: Literal["error", "warning"] = "error" if is_agent else "warning"
@@ -180,34 +189,48 @@ def check_fm001(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     platforms=["agentskills"],
     authority={"origin": "anthropic.com", "reference": _SKILLS_SPEC_URL},
     client_load_behavior="skip-skill",
+    registration_only=True,
 )
 def check_fm002(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM002 — Invalid YAML syntax
 
-    The frontmatter block between `---` markers must be valid YAML. If the
-    YAML cannot be parsed, no frontmatter fields can be extracted and the
-    runtime cannot interpret the file.
+    ## What it does
+    Reports frontmatter blocks between `---` markers that cannot be parsed as
+    valid YAML.
 
-    **Source:** skills.md — "YAML frontmatter fields between `---` markers"
-    implies valid YAML is a structural requirement.
+    ## Why is this bad?
+    When frontmatter YAML fails to parse, no metadata fields can be extracted
+    and the runtime cannot load or interpret the file.
 
-    **Fix:** Correct the YAML syntax in the frontmatter block. Common causes
-    are unquoted colons in values (e.g. `description: Foo: bar` — quote it
-    as `description: "Foo: bar"`).
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    description: "Unterminated quoted description
+    metadata: {invalid: [unclosed
+    ---
+    ```
 
-    **Client behaviour:** the client-implementation guide's lenient-validation
-    bullets state: "YAML is completely unparseable → skip the skill, log the
-    error"
-    (https://agentskills.io/client-implementation/adding-skills-support#lenient-validation). FM002 fires
-    on exactly that condition — completely unparseable frontmatter YAML — so
-    this classification covers the whole of what FM002 checks.
+    Use instead:
 
-    Returns:
-        Always an empty list. FM002 is emitted by the YAML parsing layer in
-        `validators/frontmatter.py::FrontmatterValidator` before frontmatter is available; this function
-        exists for rule metadata registration only.
+    ```yaml
+    ---
+    name: my-skill
+    description: "Valid quoted description"
+    metadata:
+      owner: platform
+    ---
+    ```
 
-    <!-- examples: FM002 -->
+    ## Client behaviour
+    The AgentSkills client-implementation guide's lenient-validation bullets
+    state: "YAML is completely unparseable → skip the skill, log the error"
+    (https://agentskills.io/client-implementation/adding-skills-support#lenient-validation).
+    FM002 fires on completely unparseable frontmatter YAML, so this
+    classification covers the whole of what FM002 checks.
+
+    ## References
+    - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     """
     return []
 
@@ -223,26 +246,36 @@ def check_fm002(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     category="frontmatter",
     platforms=["agentskills"],
     authority={"origin": "anthropic.com", "reference": _SKILLS_SPEC_URL},
+    registration_only=True,
 )
 def check_fm003(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM003 — Frontmatter block not found or not closed
 
-    Every capability file must start with a YAML frontmatter block
-    delimited by `---` markers. Without this block the runtime cannot
-    distinguish configuration from instructions.
+    ## What it does
+    Checks that a capability file starts with a `---` YAML frontmatter fence
+    and closes it with a matching `---` line.
 
-    **Source:** skills.md — "Every skill needs a SKILL.md file with two parts:
-    YAML frontmatter (between `---` markers)"
+    ## Why is this bad?
+    Without a closed frontmatter block, the runtime cannot separate metadata
+    from Markdown instructions and will not load the capability.
 
-    **Fix:** Ensure the file starts with `---`, contains frontmatter fields,
-    and is closed with a second `---` line.
+    ## Example
+    ```markdown
+    name: my-skill
+    description: Summarize pull requests
+    ```
 
-    Returns:
-        Always an empty list. FM003 is emitted by
-        `validators/frontmatter.py::FrontmatterValidator._extract_frontmatter` before frontmatter content
-        is available; this function exists for rule metadata registration only.
+    Use instead:
 
-    <!-- examples: FM003 -->
+    ```markdown
+    ---
+    name: my-skill
+    description: Summarize pull requests
+    ---
+    ```
+
+    ## References
+    - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     """
     return []
 
@@ -275,29 +308,32 @@ def check_fm004(
 ) -> list[ValidationIssue]:
     """## FM004 — Multiline YAML syntax in description
 
-    The `description` field uses a multiline YAML indicator (`|`, `>`,
-    `|-`, or `>-`). The Claude Code runtime accepts this syntax, but
-    single-line strings are the documented convention and are easier to read.
+    ## What it does
+    Flags `description` fields that use YAML block scalar indicators (`|`, `>`,
+    `|-`, or `>-`) or contain embedded newlines.
 
-    **Source:** skills.md examples show single-line description values.
-    No normative clause prohibits multiline syntax — this is a style preference.
+    ## Why is this bad?
+    While the Claude Code runtime accepts block scalars, single-line strings
+    are the documented convention and keep skill listings compact and
+    consistent.
 
-    **Fix:** Convert the description to a single-line string:
-
+    ## Example
     ```yaml
-    # Before (multiline)
+    ---
+    name: my-skill
     description: >-
       This skill does something useful.
-
-    # After (single-line)
-    description: This skill does something useful.
+    ---
     ```
 
-    Returns:
-        List containing one warning when the description used a block scalar or
-        the parsed string still contains a newline; empty otherwise.
+    Use instead:
 
-    <!-- examples: FM004 -->
+    ```yaml
+    ---
+    name: my-skill
+    description: This skill does something useful.
+    ---
+    ```
     """
     desc = frontmatter.get("description")
     uses_block_scalar = bool(frontmatter_yaml and _FM004_DESCRIPTION_BLOCK_SCALAR.search(frontmatter_yaml))
@@ -326,33 +362,42 @@ def check_fm004(
     category="frontmatter",
     platforms=["agentskills"],
     authority={"origin": "anthropic.com", "reference": _AGENTS_SPEC_URL},
+    registration_only=True,
 )
 def check_fm005(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM005 — Field type mismatch
 
-    A frontmatter field has the wrong data type. For example, a boolean
-    field like `disable-model-invocation` was given a string value, or
-    a numeric field like `maxTurns` was given a string.
+    ## What it does
+    Reports frontmatter fields whose YAML value does not match the expected
+    schema type (for example, a string where a boolean or integer is expected).
 
-    **Source:** skills.md frontmatter reference table — each field has an
-    expected type (string, boolean, number, specific string values).
+    ## Why is this bad?
+    Type mismatches cause schema validation failures or unexpected runtime
+    coercion when loading skills and subagents.
 
-    **Source:** sub-agents.md — `model` is string, `maxTurns` is number,
-    `background` is boolean.
+    ## Example
+    ```yaml
+    ---
+    name: my-skill
+    description: Use this skill when verifying frontmatter types.
+    metadata: not-a-dict
+    ---
+    ```
 
-    **Source:** https://agentskills.io/specification.md#frontmatter — the shared
-    skill profile validates the six standard fields. `compatibility` is 1 to 500
-    characters, `metadata` maps string keys to string values, and `allowed-tools`
-    is a string. Claude-only extension shapes use the separate Claude profile.
+    Use instead:
 
-    **Fix:** Correct the field value to match the expected type.
+    ```yaml
+    ---
+    name: my-skill
+    description: Use this skill when verifying frontmatter types.
+    metadata:
+      version: "1"
+    ---
+    ```
 
-    Returns:
-        Always an empty list. FM005 is emitted by the Pydantic validation
-        layer, `validators/frontmatter.py::_pydantic_error_to_validation_issue`, from ValidationError
-        details; this function exists for rule metadata registration only.
-
-    <!-- examples: FM005 -->
+    ## References
+    - [Claude Code Sub-agents](https://docs.anthropic.com/en/docs/claude-code/sub-agents)
+    - [AgentSkills Specification: Frontmatter](https://agentskills.io/specification.md#frontmatter)
     """
     return []
 
@@ -368,31 +413,43 @@ def check_fm005(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     category="frontmatter",
     platforms=["claude-code"],
     authority={"origin": "anthropic.com", "reference": _AGENTS_SPEC_URL},
+    registration_only=True,
 )
 def check_fm006(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM006 — Invalid field value (enum violation)
 
-    A frontmatter field contains a value outside the allowed set. Fields
-    like `effort`, `context`, `model`, `permissionMode`, and `isolation`
-    have closed enumerations — only specific strings are valid.
+    ## What it does
+    Reports frontmatter fields such as `effort`, `context`, `model`,
+    `permissionMode`, or `isolation` whose value is outside the allowed
+    enumeration.
 
-    **Source:** skills.md — `effort`: "low", "medium", "high", "max";
-    `context`: "fork".
+    ## Why is this bad?
+    Unrecognized enum values are rejected by the runtime or silently fall back
+    to default behavior instead of applying the intended configuration.
 
-    **Source:** sub-agents.md — `model`: "sonnet", "opus", "haiku", or
-    a full model ID or "inherit"; `permissionMode`: "default",
-    "acceptEdits", "dontAsk", "bypassPermissions", "plan";
-    `isolation`: "worktree".
+    ## Example
+    In `agents/reviewer.md`:
 
-    **Fix:** Replace the invalid value with one of the allowed values
-    listed in the error message.
+    ```yaml
+    ---
+    name: reviewer
+    description: Use when reviewing pull requests.
+    permissionMode: alien
+    ---
+    ```
 
-    Returns:
-        Always an empty list. FM006 is emitted by
-        `validators/frontmatter.py::_pydantic_error_to_validation_issue` when a Literal constraint fails;
-        this function exists for rule metadata registration only.
+    Use instead:
 
-    <!-- examples: FM006 -->
+    ```yaml
+    ---
+    name: reviewer
+    description: Use when reviewing pull requests.
+    permissionMode: plan
+    ---
+    ```
+
+    ## References
+    - [Claude Code Sub-agents](https://docs.anthropic.com/en/docs/claude-code/sub-agents)
     """
     return []
 
@@ -413,31 +470,35 @@ def check_fm006(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
 def check_fm007(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM007 — Tools field is a YAML array (prefer CSV string)
 
-    The `tools` / `allowed-tools` / `disallowedTools` field is written as a
-    YAML sequence (list). The Claude Code runtime accepts this, but the
-    documented convention is a comma-separated string.
+    ## What it does
+    Flags `tools`, `allowed-tools`, and `disallowedTools` frontmatter fields
+    written as a YAML sequence rather than a comma-separated string.
 
-    **Source:** skills.md — `allowed-tools` example: `allowed-tools: Read, Grep, Glob`
+    ## Why is this bad?
+    Although the Claude Code runtime accepts YAML arrays, a comma-separated
+    string is the documented convention across skills and subagents.
 
-    **Source:** sub-agents.md — `tools` example: `tools: Read, Glob, Grep`
-
-    **Fix:** Convert the YAML list to a CSV string:
-
+    ## Example
     ```yaml
-    # Before (YAML array — runtime-accepted but non-canonical)
+    ---
+    name: my-agent
     tools:
       - Read
       - Grep
-
-    # After (CSV string — documented convention)
-    tools: Read, Grep
+    ---
     ```
 
-    Returns:
-        List of warning issues, one per tools-variant field that contains a
-        YAML list; empty when all tools fields use CSV string format.
+    Use instead:
 
-    <!-- examples: FM007 -->
+    ```yaml
+    ---
+    name: my-agent
+    tools: Read, Grep
+    ---
+    ```
+
+    ## References
+    - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     """
     issues: list[ValidationIssue] = []
     for field_name in _TOOL_FIELD_NAMES:
@@ -497,34 +558,38 @@ def _fm009_recovery_warnings(colon_fields: list[str]) -> list[ValidationIssue]:
     platforms=["agentskills"],
     authority={"origin": "anthropic.com", "reference": _SKILLS_SPEC_URL},
     fixable=True,
+    registration_only=True,
 )
 def check_fm009(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM009 — Unquoted value containing colon
 
-    A frontmatter field value contains an unquoted colon (`:`), which breaks
-    YAML parsing. The linter recovers by quoting the value so validation can
-    continue.
+    ## What it does
+    Reports unquoted frontmatter string values that contain a colon (`:`),
+    which the linter recovers by quoting during YAML parsing.
 
-    Reported as a `warning` on a check-only run, where the file on disk is
-    still invalid, and as `info` after `--fix` has quoted the value on disk.
+    ## Why is this bad?
+    In YAML, an unquoted colon followed by a space is parsed as a nested
+    mapping key separator, causing syntax errors or corrupted field values.
 
-    **Source:** YAML specification — colons in unquoted values are interpreted
-    as key separators, causing parse errors.
-
-    **Fix:** No action needed — the fix was applied automatically. To prevent
-    this in future, quote string values that contain colons:
-
+    ## Example
     ```yaml
-    description: "This skill: does something"
+    ---
+    name: my-skill
+    description: This skill: does something
+    ---
     ```
 
-    Returns:
-        Always an empty list. FM009 is emitted by `rules/fm_series.py::_fm009_recovery_warnings`
-        on a check-only run and by ``validators/frontmatter.py::FrontmatterValidator._queue_fm009_info``
-        after auto-fix; this function exists for rule metadata registration
-        only.
+    Use instead:
 
-    <!-- examples: FM009 -->
+    ```yaml
+    ---
+    name: my-skill
+    description: "This skill: does something"
+    ---
+    ```
+
+    ## References
+    - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     """
     return []
 
@@ -554,36 +619,44 @@ def check_fm009(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
 def check_fm010(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM010 — Name field does not match directory name or violates naming pattern
 
-    For skills, when the `name` field is present it must match the parent
-    directory name. The name must also use only lowercase letters, numbers,
-    and hyphens (no consecutive hyphens, no leading/trailing hyphens,
-    max 64 characters).
+    ## What it does
+    Checks that a present `name` field uses only lowercase letters, numbers,
+    and single hyphens (no leading, trailing, or consecutive hyphens, max 64
+    characters) and, for skills, matches the parent directory name.
 
-    **Source:** skills.md — "name — Lowercase letters, numbers, and hyphens only
-    (max 64 characters)."
+    ## Why is this bad?
+    Invalid characters or directory-name mismatches break skill discovery,
+    slash-command naming, and cross-client portability.
 
-    **Source:** sub-agents.md — "name — Unique identifier using lowercase letters
-    and hyphens"
+    ## Example
+    ```yaml
+    ---
+    name: My_Skill--v2
+    description: Summarize pull requests
+    ---
+    ```
 
-    **Fix:** Set `name` to match the parent directory name, using only lowercase
-    letters, digits, and hyphens.
+    Use instead:
 
-    **Client behaviour:** the client-implementation guide's lenient-validation
-    bullets classify two of FM010's four branches:
-    "Name doesn't match the parent directory name → warn, load anyway" and
-    "Name exceeds 64 characters → warn, load anyway"
+    ```yaml
+    ---
+    name: my-skill-v2
+    description: Summarize pull requests
+    ---
+    ```
+
+    ## Client behaviour
+    The AgentSkills client-implementation guide's lenient-validation bullets
+    classify two of FM010's four branches: "Name doesn't match the parent
+    directory name → warn, load anyway" and "Name exceeds 64 characters →
+    warn, load anyway"
     (https://agentskills.io/client-implementation/adding-skills-support#lenient-validation).
-    FM010 also fires on a disallowed character set and on consecutive hyphens
-    — branches the guide's bullets do not enumerate — so `client_load_behavior`
-    describes only the directory-mismatch and length branches, not everything
-    this rule checks.
+    FM010 also fires on disallowed characters and consecutive hyphens —
+    branches the guide's bullets do not enumerate — so `client_load_behavior`
+    describes only the directory-mismatch and length branches.
 
-    Returns:
-        List of error issues describing pattern violations or a directory-name
-        mismatch; empty when the name is absent (FM001 covers that case) or
-        valid and matching.
-
-    <!-- examples: FM010 -->
+    ## References
+    - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     """
     name_val = frontmatter.get("name")
     if name_val is None:

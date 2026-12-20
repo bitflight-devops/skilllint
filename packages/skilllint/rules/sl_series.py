@@ -86,47 +86,29 @@ def iter_symlinks(path: Path) -> list[Path]:
 def check_sl001(path: Path) -> list[ValidationIssue]:
     r"""## SL001 — Symlink target has trailing whitespace or newlines
 
-    A symlink within the validated path has a target string that contains
-    trailing whitespace or newline characters.  For example,
-    ``os.readlink()`` may return ``'../../python3-development/skills/uv\\n'``
-    when the symlink was created with a newline-terminated target.
+    ## What it does
+    Checks symlinks under the validated path for target strings containing
+    trailing whitespace or newline characters.
 
-    Such symlinks cause ``Path.resolve()`` and ``is_file()``/``is_dir()`` to
-    fail silently or raise unexpected errors, producing false-positive
-    failures in other validators that depend on resolved paths.
+    ## Why is this bad?
+    Symlinks with trailing whitespace or newlines in their target cause
+    `Path.resolve()`, `is_file()`, and `is_dir()` to fail silently or raise
+    errors, producing false-positive failures in downstream validators.
 
-    **Source:** ``SymlinkTargetValidator.validate`` in
-    ``validators/symlinks.py`` — reads symlink targets via ``Path.readlink()``,
-    compares the raw target string against its ``rstrip()`` form, and emits
-    this rule for any mismatch.
-
-    **Fix:** Strip trailing whitespace from the symlink target and recreate
-    the symlink.  Run ``skilllint check --fix`` to apply the fix
-    automatically, or repair manually:
-
+    ## Example
     ```bash
-    python3 -c "
-    import os
-    p = 'path/to/symlink'
-    t = os.readlink(p).rstrip()
-    os.remove(p)
-    os.symlink(t, p)
-    "
+    ln -s $'../../skills/uv\n' path/to/symlink
     ```
 
-    The auto-fix is only applied when the cleaned target resolves to an
-    existing path.  Symlinks whose cleaned target does not exist are left
-    untouched and reported as unfixable.
+    Use instead:
 
-    Args:
-        path: File or directory to inspect. A file that is itself a symlink is
-            checked directly; a directory is scanned recursively.
+    ```bash
+    ln -s ../../skills/uv path/to/symlink
+    ```
 
-    Returns:
-        One issue per symlink whose target has trailing whitespace; empty when
-        every symlink target is clean or the path contains no symlinks.
-
-    <!-- examples: SL001 -->
+    ## Fix
+    Run `skilllint check --fix` to strip trailing whitespace and recreate the
+    symlink automatically when the cleaned target resolves to an existing path.
     """
     issues: list[ValidationIssue] = []
 

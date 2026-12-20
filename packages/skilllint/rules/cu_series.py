@@ -55,14 +55,27 @@ _MDC_FRONTMATTER = TypeAdapter(dict[str, object])
 def check_cu001(frontmatter: dict[str, object], mdc_schema: dict[str, object]) -> list[ValidationIssue]:
     """## CU001 — Required field missing from .mdc frontmatter
 
-    The `.mdc` frontmatter is missing a field declared as required in the
-    Cursor provider schema. Each required field must be present for the rule
-    file to be valid.
+    ## What it does
+    Checks that `.mdc` rule frontmatter includes every field marked as
+    required in the Cursor provider schema (`file_types.mdc.required`). Under
+    the bundled Cursor schema (`schemas/cursor/v1.json`), `required` is
+    currently `[]` so CU001 does not fire unless a custom schema specifies
+    required keys.
 
-    **Source:** Cursor provider schema `cursor v1.json` — `required` array
-    in the `mdc` file-type definition.
+    ## Why is this bad?
+    When a Cursor schema marks frontmatter keys as required, omitting them
+    prevents Cursor from loading or attaching the `.mdc` rule reliably.
 
-    **Fix:** Add the missing required field to the frontmatter block:
+    ## Example
+    With a schema declaring `required: ["description", "alwaysApply"]`:
+
+    ```yaml
+    ---
+    globs: "**/*.ts"
+    ---
+    ```
+
+    Use instead:
 
     ```yaml
     ---
@@ -72,11 +85,8 @@ def check_cu001(frontmatter: dict[str, object], mdc_schema: dict[str, object]) -
     ---
     ```
 
-    Returns:
-        List of error issues, one per missing required field; empty when all
-        required fields are present or when the schema has no required fields.
-
-    <!-- examples: CU001 -->
+    ## References
+    - [Cursor Rules for AI](https://docs.cursor.com/context/rules-for-ai)
     """
     required_val: object = mdc_schema.get("required", [])
     required_fields: list[str] = (
@@ -110,33 +120,32 @@ def check_cu001(frontmatter: dict[str, object], mdc_schema: dict[str, object]) -
 def check_cu002(frontmatter: dict[str, object], mdc_schema: dict[str, object]) -> list[ValidationIssue]:
     """## CU002 — Unknown field in .mdc frontmatter
 
-    The `.mdc` frontmatter contains a field that is not defined in the
-    Cursor provider schema, and the schema disallows additional properties
-    (`additionalProperties: false`). Unknown fields are rejected by Cursor
-    when strict schema validation is enforced.
+    ## What it does
+    Checks `.mdc` frontmatter for fields not defined in the Cursor provider
+    schema when `additionalProperties` is `false`.
 
-    **Source:** Cursor provider schema `cursor v1.json` — `additionalProperties`
-    flag in the `mdc` file-type definition.
+    ## Why is this bad?
+    Unknown fields are rejected by Cursor under strict schema validation and
+    often indicate a misspelled frontmatter key.
 
-    **Fix:** Remove the unknown field from the frontmatter, or verify that
-    the field name is spelled correctly:
+    ## Example
+    ```yaml
+    ---
+    description: My rule
+    unknown_key: value
+    ---
+    ```
+
+    Use instead:
 
     ```yaml
     ---
-    # Before (unknown field)
-    description: My rule
-    unknown_key: value
-
-    # After
     description: My rule
     ---
     ```
 
-    Returns:
-        List of error issues, one per unknown field; empty when
-        ``additionalProperties`` is not ``false`` or all fields are known.
-
-    <!-- examples: CU002 -->
+    ## References
+    - [Cursor Rules for AI](https://docs.cursor.com/context/rules-for-ai)
     """
     additional_properties: object = mdc_schema.get("additionalProperties", True)
     if additional_properties is not False:

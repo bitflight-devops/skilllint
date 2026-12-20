@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -1910,63 +1909,6 @@ def _show_rules_list(
     print_table(console, table)
 
 
-def _render_examples_block(rule_id: str) -> str:
-    """Return a plain-text block listing fixture examples for rule_id.
-
-    Calls discover_fixtures() to find all FixtureCase objects for the rule,
-    then formats them grouped by kind (failing / passing).  Paths are shown
-    relative to the tests/ directory (e.g. fixtures/providers/agentskills/…).
-
-    Args:
-        rule_id: Rule identifier to look up (e.g. "FM001").
-
-    Returns:
-        Formatted string listing fixture examples, or a "No examples yet" note
-        if no fixtures exist for the rule.
-    """
-    cases = _discover_fixtures(rule_id)
-    if not cases:
-        return "No fixture examples available yet."
-
-    # FIXTURES_ROOT is packages/skilllint/tests/fixtures/providers/
-    # parent.parent is packages/skilllint/tests/ — paths shown relative to that
-    tests_dir = _FIXTURES_ROOT.parent.parent
-
-    failing = [c for c in cases if c.kind == "failing"]
-    passing = [c for c in cases if c.kind == "passing"]
-
-    lines: list[str] = ["### Examples", ""]
-    if failing:
-        lines.append(f"**Failing examples** (should trigger {rule_id}):")
-        for case in failing:
-            rel = case.path.relative_to(tests_dir)
-            lines.append(f"  - {rel}/")
-    if passing:
-        if failing:
-            lines.append("")
-        lines.append(f"**Passing examples** (should not trigger {rule_id}):")
-        for case in passing:
-            rel = case.path.relative_to(tests_dir)
-            lines.append(f"  - {rel}/")
-    return "\n".join(lines)
-
-
-def _resolve_example_markers(docstring: str) -> str:
-    """Replace <!-- examples: RULE_ID --> markers in docstring with fixture listings.
-
-    Args:
-        docstring: Raw rule docstring that may contain example markers.
-
-    Returns:
-        Docstring with every marker replaced by the corresponding fixture block.
-    """
-
-    def _replace(match: re.Match[str]) -> str:
-        return _render_examples_block(match.group(1).upper())
-
-    return _EXAMPLES_MARKER.sub(_replace, docstring)
-
-
 def _show_rule_doc(rule_id: str, *, console: _Console) -> None:
     """Show documentation for a single rule (shared logic for callback and rule_cmd)."""
     entry = _get_rule(rule_id)
@@ -1985,7 +1927,7 @@ def _show_rule_doc(rule_id: str, *, console: _Console) -> None:
         f"[dim]Category: {entry.category} | Platforms: {', '.join(entry.platforms)} | Default: {default_state}[/dim]"
     )
     console.print()
-    resolved_doc = _resolve_example_markers(entry.docstring)
+    resolved_doc = _render_rule_doc(entry)
     # Markdown's nested list/table renderers can wrap or hide link targets even
     # when the outer console disables cropping. Highlight the complete source
     # instead, retaining every authored line and URL.
@@ -2031,7 +1973,7 @@ def _rule_json(rule_id: str, record: Path | None) -> NoReturn:
         console = _make_recording_console(file=StringIO())
         _show_rule_doc(rule_id, console=console)
         record_path = _write_recording(console, record)
-    documentation = _resolve_example_markers(entry.docstring)
+    documentation = _render_rule_doc(entry)
     emit_and_exit(build_rule_response(entry, documentation=documentation, record_path=record_path))
 
 
@@ -2121,7 +2063,7 @@ from rich.syntax import Syntax as _Syntax
 from rich.table import Table as _Table
 from rich.text import Text as _Text
 
-from skilllint.fixture_loader import FIXTURES_ROOT as _FIXTURES_ROOT, discover_fixtures as _discover_fixtures
+from skilllint.rule_docs import render_rule_doc as _render_rule_doc
 from skilllint.rule_registry import RuleCategory, RulePlatform, get_rule as _get_rule, list_rules as _list_rules
 from skilllint.rules.pa_series import PluginAgentFrontmatterValidator
 
@@ -2174,9 +2116,6 @@ def _write_recording(console: _Console, record: Path) -> str:
         typer.echo(f"Error: Cannot write the recording to {record}: {exc}", err=True)
         raise typer.Exit(2) from None
     return str(record.resolve())
-
-
-_EXAMPLES_MARKER = re.compile(r"<!--\s*examples:\s*(\w+)\s*-->", re.IGNORECASE)
 
 
 @app.command("rule", cls=CompleteHelpCommand)

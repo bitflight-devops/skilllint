@@ -407,30 +407,23 @@ def load_hooks_object(path: Path) -> tuple[dict[str, JsonValue] | None, list[Val
 def check_hk001(path: Path) -> list[ValidationIssue]:
     """## HK001 — Invalid hooks.json structure
 
-    The ``hooks.json`` file has an invalid top-level structure.  This rule
-    fires when:
+    ## What it does
+    Checks that `hooks.json` is readable, valid JSON, and contains a top-level
+    `"hooks"` object.
 
-    - The file cannot be read (I/O error).
-    - The file contains malformed JSON that cannot be parsed.
-    - The parsed JSON is not an object, or does not have a top-level
-      ``"hooks"`` key.
-    - The value of the ``"hooks"`` key is not an object (dict).
+    ## Why is this bad?
+    If `hooks.json` is malformed or lacks a top-level `"hooks"` object, Claude
+    Code cannot load any hooks from the file and downstream hook checks
+    (`HK002`-`HK005`) cannot run.
 
-    A valid ``hooks.json`` must have the shape:
-
+    ## Example
     ```json
     {
-      "hooks": {
-        "EventType": [...]
-      }
+      "PreToolUse": []
     }
     ```
 
-    HK001 is terminal: when it fires there is no usable hooks object, so
-    HK002-HK005 do not run against the file.
-
-    **Fix:** Ensure ``hooks.json`` is valid JSON containing a top-level
-    ``"hooks"`` key whose value is an object:
+    Use instead:
 
     ```json
     {
@@ -446,14 +439,8 @@ def check_hk001(path: Path) -> list[ValidationIssue]:
     }
     ```
 
-    Args:
-        path: Path to the hooks.json file to read and parse.
-
-    Returns:
-        A single-issue list describing the structural failure, or an empty list
-        when the file parses to a valid top-level hooks object.
-
-    <!-- examples: HK001 -->
+    ## References
+    - [Claude Code hooks configuration](https://code.claude.com/docs/en/hooks.md#configuration)
     """
     return load_hooks_object(path)[1]
 
@@ -473,44 +460,39 @@ def check_hk001(path: Path) -> list[ValidationIssue]:
 def check_hk002(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
     """## HK002 — Invalid event type in hooks.json
 
-    A key under ``hooks`` in ``hooks.json`` is not a recognised Claude Code
-    event type.  Claude Code silently ignores unknown event types, but
-    ``skilllint`` flags them so misspelled or outdated event names are caught
-    before deployment.
+    ## What it does
+    Checks that every event key under `"hooks"` is a recognised Claude Code
+    hook event name in `VALID_EVENT_TYPES`.
 
-    Valid event types include: ``SessionStart``, ``Setup``,
-    ``InstructionsLoaded``, ``UserPromptSubmit``, ``UserPromptExpansion``,
-    ``PreSkillShellCommand``,
-    ``PreToolUse``, ``PermissionRequest``, ``PermissionDenied``,
-    ``PostToolUse``, ``PostToolUseFailure``, ``PostToolBatch``,
-    ``Notification``, ``MessageDisplay``, ``SubagentStart``,
-    ``SubagentStop``, ``Stop``, ``StopFailure``, ``TeammateIdle``,
-    ``TaskCreated``, ``TaskCompleted``, ``ConfigChange``, ``CwdChanged``,
-    ``DirectoryAdded``, ``FileChanged``, ``WorktreeCreate``,
-    ``WorktreeRemove``, ``PreCompact``, ``PostCompact``, ``PreModelSwitch``,
-    ``PostModelSwitch``, ``Elicitation``, ``ElicitationResult``,
-    ``SessionEnd``.
+    ## Why is this bad?
+    Claude Code silently ignores unknown hook event names, so a misspelled or
+    outdated event key causes the hook to never run.
 
-    **Source:** the module-level ``VALID_EVENT_TYPES`` frozenset — the
-    canonical set of accepted event type strings.
-
-    **Fix:** Replace the unrecognised event type with a valid one:
-
+    ## Example
     ```json
     {
       "hooks": {
-        "PreToolUse": [...]
+        "BeforeToolUse": [
+          {"hooks": [{"type": "command", "command": "./hooks/pre-tool.sh"}]}
+        ]
       }
     }
     ```
 
-    Args:
-        hooks_config: The parsed top-level ``"hooks"`` object.
+    Use instead:
 
-    Returns:
-        One issue per key that is not a recognised event type.
+    ```json
+    {
+      "hooks": {
+        "PreToolUse": [
+          {"hooks": [{"type": "command", "command": "./hooks/pre-tool.sh"}]}
+        ]
+      }
+    }
+    ```
 
-    <!-- examples: HK002 -->
+    ## References
+    - [Claude Code hook events](https://code.claude.com/docs/en/hooks.md#hook-events)
     """
     return [
         _hook_issue(
@@ -654,37 +636,24 @@ def _check_hook_group(group: JsonValue, event_type: str, group_idx: int) -> list
 def check_hk003(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
     """## HK003 — Invalid hook entry structure
 
-    A hook group or hook entry in hooks.json or frontmatter is structurally invalid.
-    This rule fires when any of the following are true:
+    ## What it does
+    Checks that each hook group and hook entry under `"hooks"` has a valid
+    structure, a recognised `"type"` (`command`, `http`, `mcp_tool`, `prompt`,
+    or `agent`), and all required type-specific fields with valid types.
 
-    - An event type value is not a list of hook groups.
-    - A hook group is not an object.
-    - A hook group does not contain a ``"hooks"`` key with a list value.
-    - A hook entry is not an object.
-    - A hook entry has an invalid or missing ``"type"`` field.  Valid types
-      are ``"command"``, ``"http"``, ``"mcp_tool"``, ``"prompt"``, and
-      ``"agent"``.
-    - A ``"command"`` entry is missing the required ``"command"`` field.
-    - A ``"prompt"`` entry is missing the required ``"prompt"`` field.
-    - An ``"http"`` entry is missing the required ``"url"`` field.
-    - An ``"agent"`` entry is missing the required ``"prompt"`` field.
-    - An ``"mcp_tool"`` entry is missing the required ``"server"`` and/or
-      ``"tool"`` fields.
-    - A handler field or matcher has the wrong documented type or enum value.
+    ## Why is this bad?
+    Malformed hook groups or entries missing required fields (such as
+    `"command"` on a `command` hook or `"url"` on an `http` hook) fail
+    schema validation and prevent Claude Code from registering the hook.
 
-    Event types that HK002 rejects are skipped: an unrecognised event name is
-    reported once, and its contents are not additionally picked apart here.
-
-    **Fix:** Ensure each hook group and entry follows the required schema:
-
+    ## Example
     ```json
     {
       "hooks": {
         "PreToolUse": [
           {
             "hooks": [
-              {"type": "command", "command": "./hooks/pre-tool.sh"},
-              {"type": "prompt", "prompt": "Summarise changes before tool use."}
+              {"type": "command"}
             ]
           }
         ]
@@ -692,13 +661,24 @@ def check_hk003(hooks_config: Mapping[str, JsonValue]) -> list[ValidationIssue]:
     }
     ```
 
-    Args:
-        hooks_config: The parsed top-level ``"hooks"`` object.
+    Use instead:
 
-    Returns:
-        One issue per structural defect found in the hook groups and entries.
+    ```json
+    {
+      "hooks": {
+        "PreToolUse": [
+          {
+            "hooks": [
+              {"type": "command", "command": "./hooks/pre-tool.sh"}
+            ]
+          }
+        ]
+      }
+    }
+    ```
 
-    <!-- examples: HK003 -->
+    ## References
+    - [Claude Code hooks: common fields](https://code.claude.com/docs/en/hooks.md#common-fields)
     """
     issues: list[ValidationIssue] = []
 
@@ -822,19 +802,50 @@ def _http_option_warnings(entry: Mapping[str, JsonValue]) -> list[tuple[str, str
 def check_hk006(hooks_config: Mapping[str, JsonValue], *, skill: bool = False) -> list[ValidationIssue]:
     """## HK006 — Hook configuration is ignored or unsupported
 
-    A structurally valid hook uses an event/type combination or option that
-    Claude Code does not run or honor. For example, Setup only runs command
-    hooks, ``if`` filters work only on tool events, and ``once`` applies only
-    to skill frontmatter. HTTP header variables need ``allowedEnvVars``.
+    ## What it does
+    Checks structurally valid hooks for event/handler-type mismatches,
+    options ignored on the event or scope (such as `once` outside skill
+    frontmatter or `if` on non-tool events), missing `allowedEnvVars` for
+    HTTP header interpolation, and skill hook registration budgets.
 
-    These are warnings because the declaration can still be loaded while a
-    handler or option is ignored. PreSkillShellCommand prompt/agent handlers
-    instead block injected commands because those handler types cannot run.
-    A skill that alone exceeds either per-source hook registration budget
-    also receives a warning: none of that skill's hooks can register.
+    ## Why is this bad?
+    Claude Code silently ignores unsupported options and handler types, or
+    refuses to register any hooks for a skill that exceeds the per-source
+    budget, leaving intended guards inactive.
 
-    **Fix:** Use a supported handler for the event, remove an ignored option,
-    or move it to a context where Claude Code honors it.
+    ## Example
+    ```json
+    {
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {"type": "command", "command": "./hooks/init.sh", "once": true}
+            ]
+          }
+        ]
+      }
+    }
+    ```
+
+    Use instead:
+
+    ```json
+    {
+      "hooks": {
+        "SessionStart": [
+          {
+            "hooks": [
+              {"type": "command", "command": "./hooks/init.sh"}
+            ]
+          }
+        ]
+      }
+    }
+    ```
+
+    ## References
+    - [Claude Code hooks configuration](https://code.claude.com/docs/en/hooks.md#configuration)
     """
     warnings: list[ValidationIssue] = []
     hook_count = 0
@@ -910,35 +921,45 @@ def _skill_hook_budget_warnings(hook_count: int, matcher_characters: int) -> lis
 def check_hk004(hook_entries: Iterable[object], base_dir: Path) -> list[ValidationIssue]:
     """## HK004 — Hook script referenced but not found
 
-    A ``"command"`` hook entry points to a file path (starting with ``./``,
-    ``../``, ``/``, or ``${CLAUDE_PLUGIN_ROOT}/``) that does not exist on the
-    filesystem.  Claude Code will fail to execute the hook at runtime.
+    ## What it does
+    Checks that file-path `"command"` hook references (starting with `./`,
+    `../`, `/`, or `${CLAUDE_PLUGIN_ROOT}/`) resolve to an existing file on
+    disk. Bare shell commands are excluded.
 
-    Bare shell commands (e.g. ``echo hello``, ``python3 -m pytest``) are
-    intentionally excluded from this check.
+    ## Why is this bad?
+    If the referenced script does not exist, Claude Code fails to execute the
+    hook at runtime when the event fires.
 
-    **Fix:** Create the missing script at the referenced path, or update the
-    path to point to an existing executable:
-
-    ```bash
-    # Create the missing hook script
-    mkdir -p hooks
-    cat > hooks/pre-tool.sh << 'EOF'
-    #!/usr/bin/env bash
-    echo "PreToolUse hook triggered"
-    EOF
-    git add hooks/pre-tool.sh
-    git update-index --chmod=+x hooks/pre-tool.sh
+    ## Example
+    ```json
+    {
+      "hooks": {
+        "PreToolUse": [
+          {
+            "hooks": [
+              {"type": "command", "command": "./hooks/missing-script.sh"}
+            ]
+          }
+        ]
+      }
+    }
     ```
 
-    Args:
-        hook_entries: Hook entry objects to inspect.
-        base_dir: Directory used as the resolution base for relative paths.
+    Use instead:
 
-    Returns:
-        One issue per file-path command reference that does not exist on disk.
-
-    <!-- examples: HK004 -->
+    ```json
+    {
+      "hooks": {
+        "PreToolUse": [
+          {
+            "hooks": [
+              {"type": "command", "command": "./hooks/pre-tool.sh"}
+            ]
+          }
+        ]
+      }
+    }
+    ```
     """
     return [
         _hook_issue(
@@ -1012,36 +1033,30 @@ def _git_file_has_execute_bit(file_path: Path) -> bool | None:
 def check_hk005(hook_entries: Iterable[object], base_dir: Path) -> list[ValidationIssue]:
     """## HK005 — Hook script exists but is not executable
 
-    A ``"command"`` hook entry references a script that exists on disk but
-    does not have the execute permission bit set.  Claude Code will fail to
-    run the script at hook invocation time.
+    ## What it does
+    Checks that existing file-path `"command"` hook scripts have the execute
+    permission bit set (via the Git index when tracked, or `os.access(X_OK)`
+    when untracked).
 
-    The execute bit is checked via the Git index when the file is tracked by
-    Git (cross-platform reliable), falling back to ``os.access(X_OK)`` when
-    the file is not tracked.
+    ## Why is this bad?
+    Claude Code executes hook scripts directly; a script without the execute
+    bit fails with a permission error at hook invocation time.
 
-    **Fix:** Mark the script executable.  Prefer the Git method for
-    portability:
+    ## Example
+    ```bash
+    # Non-executable hook script (mode 100644)
+    ls -l hooks/pre-tool.sh
+    ```
+
+    Use instead:
 
     ```bash
     # Git-tracked scripts (works on Windows too)
     git update-index --chmod=+x hooks/pre-tool.sh
-
-    # Untracked / non-git scripts
-    chmod +x hooks/pre-tool.sh
     ```
 
-    This issue is auto-fixable: run ``skilllint check --fix`` to apply the
-    executable bit automatically.  The repair lives on ``HookValidator.fix``.
-
-    Args:
-        hook_entries: Hook entry objects to inspect.
-        base_dir: Directory used as the resolution base for relative paths.
-
-    Returns:
-        One warning per existing script that lacks the execute bit.
-
-    <!-- examples: HK005 -->
+    ## References
+    - [Claude Code plugins reference: hook troubleshooting](https://code.claude.com/docs/en/plugins-reference.md#hook-troubleshooting)
     """
     issues: list[ValidationIssue] = []
 

@@ -66,6 +66,49 @@ provenance as separate facts.
 
 Check `uv run skilllint rules` and `uv run skilllint rule CODE` before adding or changing a rule. The registration series includes PR001, PR002, and PR005; their behavior is covered by `test_plugin_registration_validator.py`. PR003, PR004, and SK009 are retired and must not be restored to help, catalog, or examples.
 
+### Rule documentation format
+
+Every `@skilllint_rule` function docstring must follow the Ruff-style Markdown contract owned by `packages/skilllint/rule_docs.py`:
+
+````markdown
+## CODE — Short rule title without trailing period
+
+## What it does
+One to three sentences describing what the rule checks and when it fires.
+
+## Why is this bad?
+Concrete runtime, context-budget, routing, or portability failure caused by violating the rule.
+
+## Example
+```yaml
+name: bad-example
+```
+
+Use instead:
+
+```yaml
+name: good-example
+```
+
+## References
+- [Specification title](https://example.org/spec)
+````
+
+- Telemetry-only rules (`category="token-count"`, e.g. `TC001`) use `## Why it matters` and a single fenced output block in `## Example`.
+- Optional sections appear in canonical order after `## Example`: `## Fix`, `## Options` (only when adding notes beyond the policy-derived options injected by `rule_docs.render_rule_doc`), `## Client behaviour` (mandatory whenever `client_load_behavior` is set), and `## References` (mandatory whenever `authority` is set or for external inspiration opinions such as `SK010`–`SK012` and `PL008`).
+- Distinguish binding authority (`@skilllint_rule(authority=...)`, verified by `test_provider_validation.py`) from empirical or inspiration references (`authority=None` with `## References` citing the inspiration source such as `openai/codex-security`).
+- Never include Python `Args:`/`Returns:` sections, RST double backticks (`` ``...`` ``), or `<!-- examples: ... -->` markers in rule docstrings; `rule_docs.render_rule_doc` appends `## Options` and `## Fixture examples` automatically from `policy.py` and `fixture_loader.py`.
+
+### Rule documentation review rubric
+
+Every PR that adds or edits a `@skilllint_rule` is reviewed against five criteria beyond the automated `scripts/check_rule_docs.py` structural gate:
+
+1. **Accuracy**: `## What it does` matches the emitter's real trigger condition, presets, and edge cases.
+2. **Real-world "Why"**: `## Why is this bad?` explains concrete runtime, loader, context, routing, or portability impact rather than restating the title.
+3. **Working examples**: `## Example` provides minimal, copy-pasteable failing and `Use instead:` snippets that actually trigger and clear the rule.
+4. **Honest provenance**: `## References` separates binding upstream specs (`authority` set) from empirical or inspiration lint opinions (`authority=None`).
+5. **Auto-derived metadata parity**: `fixable`, `default_enabled`, `registration_only`, `client_load_behavior`, and `policy.py` entries match runtime behavior.
+
 ## Schema and provenance
 
 Version schema changes under `packages/skilllint/schemas/<provider>/vN.json`. Preserve `constraint_scope`: `shared` means the core can apply it across providers; `provider_specific` requires the matching adapter.
@@ -87,7 +130,7 @@ For the source-by-source classification and repeatable review process used to re
    prose semantically rather than freezing its wording, headings, or source layout.
 2. Install/load any retained adapter sample and run both its passing and
    failing public CLI probes with `PYTHONPATH` cleared.
-3. Run `uv run skilllint rules` and `uv run skilllint rule CODE`, then exercise the affected public CLI path. For targeted feedback, use `uv run python scripts/run_fast_tests.py packages/skilllint/tests/test_public_rule_emitters.py` or the affected test file, such as `packages/skilllint/tests/test_plugin_registration_validator.py`. The fast profile excludes slow tests and does not replace the full gate.
+3. Run `uv run python scripts/check_rule_docs.py`, `uv run skilllint rules`, and `uv run skilllint rule CODE` (inspecting rendered output against the rule documentation review rubric), then exercise the affected public CLI path. For targeted feedback, use `uv run python scripts/run_fast_tests.py packages/skilllint/tests/test_public_rule_emitters.py` or the affected test file, such as `packages/skilllint/tests/test_plugin_registration_validator.py`. The fast profile excludes slow tests and does not replace the full gate.
 4. Run `uv run prek run --all-files` and `uv run pytest`.
 
 ## Typing boundary

@@ -32,8 +32,15 @@ from typing import TYPE_CHECKING
 import pytest
 
 from skilllint.fixture_loader import FixtureCase, discover_fixtures
-from skilllint.plugin_validator import ValidationIssue, ValidationResult, validate_single_path
-from skilllint.scan_runtime import _discover_validatable_paths, _load_plugin_json
+from skilllint.plugin_validator import (
+    ADAPTERS,
+    ValidationIssue,
+    ValidationResult,
+    validate_file,
+    validate_single_path,
+    violations_to_result,
+)
+from skilllint.scan_runtime import _discover_validatable_paths, _load_plugin_json, collect_validation_results
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -62,31 +69,34 @@ _ALWAYS_EXEMPT: frozenset[str] = frozenset({"TC001", "PL001"})
 
 
 def _collect_issues(fixture_dir: Path) -> list[ValidationIssue]:
-    """Scan fixture_dir the same way the CLI does and return all issues.
+    """Scan fixture_dir through collect_validation_results and return all issues.
 
-    Replicates the CLI expansion step: calls _discover_validatable_paths to
-    resolve the directory into individual file / plugin-root paths, then calls
-    validate_single_path on each one.  This is required because
-    validate_single_path raises typer.Exit(2) when passed a bare directory it
-    cannot classify as a known file type.
-
-    Args:
-        fixture_dir: Absolute path to the copied fixture directory.
-
-    Returns:
-        Flat list of all ValidationIssue objects (errors + warnings + info)
-        produced across all discovered paths.
+    Uses the production scan pipeline (per-path validation, cross-skill checks,
+    and coalescing) with ``include_gitignore=True`` so ``tmp_path`` fixtures are
+    never filtered by host ignore rules, while fixture-local ``.skilllint.json``
+    and ``.claude-plugin/validator.json`` govern opt-in rule activation.
     """
     expanded = _discover_validatable_paths(fixture_dir)
+    run = collect_validation_results(
+        expanded_paths=expanded,
+        check=True,
+        fix=False,
+        verbose=False,
+        platform_override=None,
+        validate_single_path=validate_single_path,
+        validate_file=validate_file,
+        violations_to_result=violations_to_result,
+        adapters=ADAPTERS,
+        include_gitignore=True,
+        preset=None,
+    )
     issues: list[ValidationIssue] = []
-    for path in expanded:
-        file_results = validate_single_path(path, check=True, fix=False, verbose=False)
-        for validator_pairs in file_results.values():
-            for _validator_name, result in validator_pairs:
-                if isinstance(result, ValidationResult):
-                    issues.extend(result.errors)
-                    issues.extend(result.warnings)
-                    issues.extend(result.info)
+    for validator_pairs in run.results.values():
+        for _validator_name, result in validator_pairs:
+            if isinstance(result, ValidationResult):
+                issues.extend(result.errors)
+                issues.extend(result.warnings)
+                issues.extend(result.info)
     return issues
 
 

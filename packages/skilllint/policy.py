@@ -17,7 +17,7 @@ from typing import Literal, TypeAlias
 import msgspec.json
 
 from skilllint.command_identity import command_map_name_identity
-from skilllint.limits import MAX_SOURCE_FILE_BYTES
+from skilllint.limits import MAX_DEPENDENCY_LOCK_BYTES, MAX_SOURCE_FILE_BYTES
 from skilllint.models import ValidationIssue, ValidationResult
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD
 
@@ -496,3 +496,26 @@ def _filter_result_by_ignore(
         return result
 
     return ValidationResult(passed=len(errors) == 0, errors=errors, warnings=warnings, info=info)
+
+
+def policy_options_for_rule(code: str) -> tuple[str, ...]:
+    """Return rule-specific policy option bullets derived from policy tables."""
+    normalized = code.upper()
+    options: list[str] = []
+    if normalized in _OPT_IN_POLICY_RULES:
+        options.extend(('`preset` (`"recommended"`)', f'`enable` (`["{normalized}"]`)'))
+    if normalized in _THRESHOLD_POLICY_RULES:
+        default_val = DEFAULT_THRESHOLDS[normalized]
+        if normalized == "PL008":
+            options.append(
+                f"`thresholds.PL008` (default: `{default_val:,}` bytes; "
+                f"`{MAX_DEPENDENCY_LOCK_BYTES:,}` bytes for dependency lockfiles)"
+            )
+        else:
+            options.append(f"`thresholds.{normalized}` (default: `{default_val:,}` tokens)")
+    if normalized in _SEVERITY_POLICY_RULES:
+        if normalized in _PROMOTABLE_TO_ERROR_RULES:
+            options.append(f'`severity.{normalized}` (`"error"`, `"warning"`, or `"info"`)')
+        else:
+            options.append(f'`severity.{normalized}` (`"warning"` or `"info"`)')
+    return tuple(options)

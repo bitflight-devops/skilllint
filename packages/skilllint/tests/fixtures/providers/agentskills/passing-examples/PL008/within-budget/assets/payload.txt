@@ -1,0 +1,1 @@
+Small asset within the 100-byte limit.

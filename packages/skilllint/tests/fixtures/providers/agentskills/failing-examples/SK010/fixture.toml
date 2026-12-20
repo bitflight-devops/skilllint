@@ -1,0 +1,9 @@
+[fixture]
+rule_id = "SK010"
+tier = 1
+description = "Markdown prose line is hard-wrapped mid-sentence"
+
+[[variants]]
+name = "wrapped-prose"
+kind = "failing"
+expected_count = 1
