@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import fnmatch
 import os
-import stat
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field as dataclass_field, replace
 from pathlib import Path, PurePath
@@ -31,7 +30,6 @@ from .boundary.component_references import (
 from .claude_command_context import plugin_command_context, plugin_command_subtree_paths, registered_plugin_skill
 from .command_identity import command_map_name_identity
 from .file_types import FileType, ScanContext
-from .models import SourceEntry
 from .plugin_layouts import (
     _adapter_plugin_layouts,
     _is_bare_plugin_manifest,
@@ -41,8 +39,10 @@ from .plugin_layouts import (
     find_link_scope_plugin_dir,  # noqa: F401
     find_marketplace_dir,  # noqa: F401
     find_plugin_dir,
+    has_plugin_manifest,  # noqa: F401
     is_plugin_layout_root,
     resolve_claude_manifest_targets,  # noqa: F401
+    resolve_plugin_root,  # noqa: F401
 )
 from .plugin_manifest import _load_plugin_json
 from .reporting import CIReporter, ConsoleReporter, FileResults, Reporter

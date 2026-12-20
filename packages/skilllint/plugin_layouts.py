@@ -140,6 +140,32 @@ def find_marketplace_dir(path: Path) -> Path | None:
     return _find_anchor_dir(path, ".claude-plugin/marketplace.json")
 
 
+def resolve_plugin_root(path: Path) -> Path:
+    """Return the plugin root directory for a plugin directory or manifest path."""
+    if path.is_dir():
+        return path
+    if is_plugin_layout_root(path.parent):
+        return path.parent
+    if is_plugin_layout_root(path.parent.parent):
+        return path.parent.parent
+    return path.parent
+
+
+def has_plugin_manifest(directory: Path) -> bool:
+    """Return whether *directory* itself holds a declared plugin manifest (not marketplace-only)."""
+    if not directory.is_dir():
+        return False
+    dir_name = Path(os.path.normpath(directory.absolute())).name
+    manifest_paths = _layout_manifest_paths()
+    is_overlay_dir = _is_overlay_metadata_dir(dir_name, manifest_paths)
+    for manifest_path in manifest_paths:
+        if _is_bare_plugin_manifest(manifest_path) and is_overlay_dir:
+            continue
+        if (directory / manifest_path).is_file():
+            return True
+    return False
+
+
 def resolve_claude_manifest_targets(
     path: Path, adapters: Sequence[PlatformAdapter] | None = None
 ) -> tuple[Path | None, Path | None]:
@@ -174,6 +200,8 @@ __all__ = [
     "find_marketplace_dir",
     "find_plugin_dir",
     "find_plugin_root_for_layouts",
+    "has_plugin_manifest",
     "is_plugin_layout_root",
     "resolve_claude_manifest_targets",
+    "resolve_plugin_root",
 ]

@@ -17,17 +17,13 @@ from skilllint.frontmatter_core import extract_frontmatter
 from skilllint.frontmatter_delimiters import markdown_body
 from skilllint.frontmatter_yaml import _safe_load_yaml
 from skilllint.models import ValidationIssue, ValidationResult, YamlValue
+from skilllint.plugin_layouts import resolve_plugin_root
 from skilllint.policy import DEFAULT_THRESHOLDS, ValidationPolicy, _resolve_policy, is_rule_enabled, merge_cli_preset
 from skilllint.rule_registry import rule_reference
 from skilllint.rules.sk_series import check_sk004, check_sk005, check_sk010
 from skilllint.rules.tc_series import check_tc001
-from skilllint.scan_runtime import (
-    _build_gitignore_set,
-    _glob_excluding,
-    _is_ignored,
-    _load_ignore_patterns,
-    is_plugin_layout_root,
-)
+from skilllint.scan_runtime import _build_gitignore_set, _glob_excluding, _is_ignored, _load_ignore_patterns
+from skilllint.source_location import SourceLocation
 from skilllint.token_counter import TOKEN_ERROR_THRESHOLD, TOKEN_WARNING_THRESHOLD, count_tokens
 
 
@@ -291,13 +287,7 @@ class MarkdownProseValidator:
 
     @staticmethod
     def _plugin_root_for(path: Path) -> Path:
-        if path.is_dir():
-            return path
-        if is_plugin_layout_root(path.parent):
-            return path.parent
-        if is_plugin_layout_root(path.parent.parent):
-            return path.parent.parent
-        return path.parent
+        return resolve_plugin_root(path)
 
     @staticmethod
     def _has_nested_policy_config(refs_dir: Path) -> bool:
