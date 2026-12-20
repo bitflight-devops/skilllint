@@ -333,6 +333,17 @@ def test_policy_preset_and_enable_opt_in_parsing_and_merge(tmp_path: Path) -> No
     assert is_rule_enabled("SK010", policy) is True
     assert is_rule_enabled("SK010", merge_cli_preset(policy, "default")) is True  # explicit enable stays active
 
+
+def test_invalid_child_preset_does_not_mark_explicit_preset(tmp_path: Path) -> None:
+    from skilllint.policy import is_rule_enabled, merge_cli_preset
+
+    cfg = tmp_path / ".skilllint.json"
+    cfg.write_text('{"preset": "nonexistent-preset"}')
+    policy, diagnostics = _load_policy(cfg)
+    assert policy.preset == "default"
+    assert policy.explicit_preset is None
+    assert diagnostics
+
     default_only = ValidationPolicy(DEFAULT_THRESHOLDS, {}, {}, preset="default")
     assert is_rule_enabled("SK010", default_only) is False
     assert is_rule_enabled("SK010", merge_cli_preset(default_only, "recommended")) is True
