@@ -30,4 +30,4 @@ class TestNR002Authority:
         assert entry.authority is not None
         assert entry.authority.reference is not None
         assert "plugins-reference" in entry.authority.reference
-        assert "path-traversal-limitations" in entry.authority.reference
+        assert "containment-and-existence" in entry.authority.reference

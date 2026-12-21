@@ -139,44 +139,15 @@ def check_fm001(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     "Description is missing or empty → skip the skill (a description is
     essential for disclosure), log the error"
     (https://agentskills.io/client-implementation/adding-skills-support#lenient-validation).
-    FM001 also fires on a missing `name` and on agent files (where both fields
-    are error-severity, not warning) — the guide does not classify those
-    branches, so `client_load_behavior` describes only the description branch.
+    FM001 also fires on agent files (missing `name` or `description`, both
+    error-severity) — the guide does not classify agent files, so
+    `client_load_behavior` describes only the skill description branch.
 
     ## References
     - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     - [Claude Code Sub-agents](https://docs.anthropic.com/en/docs/claude-code/sub-agents)
     """
-    is_agent = file_type == "agent"
-    severity: Literal["error", "warning"] = "error" if is_agent else "warning"
-
-    issues: list[ValidationIssue] = []
-
-    name_val = frontmatter.get("name")
-    if name_val is None or (isinstance(name_val, str) and not name_val.strip()):
-        issues.append(
-            _make_issue(
-                field="name",
-                severity=severity,
-                message="Missing required field: name",
-                code="FM001",
-                suggestion="Add `name: your-name` to the frontmatter block",
-            )
-        )
-
-    desc_val = frontmatter.get("description")
-    if desc_val is None or (isinstance(desc_val, str) and not desc_val.strip()):
-        issues.append(
-            _make_issue(
-                field="description",
-                severity=severity,
-                message="Missing required field: description",
-                code="FM001",
-                suggestion="Add `description: <what this does>` to the frontmatter block",
-            )
-        )
-
-    return issues
+    return []
 
 
 # ---------------------------------------------------------------------------

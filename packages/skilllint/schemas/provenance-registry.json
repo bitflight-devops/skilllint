@@ -283,8 +283,8 @@
       "claim_type": "scalar",
       "authority": {
         "vendor_file": null,
-        "anchor_selector": "#structure-longer-reference-files-with-a-table-of-contents",
-        "authority_url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-a-table-of-contents"
+        "anchor_selector": "#structure-longer-reference-files-with-table-of-contents",
+        "authority_url": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-table-of-contents"
       },
       "extraction": {
         "prompt_template": "Record the explicit documented constraint: Recommend contents for reference files longer than 100 lines. {{section}}",
@@ -301,7 +301,7 @@
       "expected_value": 100,
       "x-audited": {
         "date": "2026-12-06",
-        "source": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-a-table-of-contents"
+        "source": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-table-of-contents"
       }
     },
     "CC005.default_listing_characters": {

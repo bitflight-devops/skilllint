@@ -106,7 +106,7 @@ def check_cb001(content: str, path: Path, *, body_start: int = 0, shell: str | N
                     platform="claude-code",
                     line=content.count("\n", 0, offset) + 1,
                     source_location=SourceLocation.from_offsets(path, content, offset, offset + 1),
-                    docs_url="https://code.claude.com/docs/en/errors.md#no-shell-command-was-run",
+                    docs_url="https://code.claude.com/docs/en/errors.md#no-shell-command-in-a-skill-or-command-was-run",
                     suggestion="Remove the literal character from the injected command.",
                 )
             )
