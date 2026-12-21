@@ -1024,10 +1024,7 @@ def _git_file_has_execute_bit(file_path: Path) -> bool | None:
     severity="warning",
     category="hook",
     platforms=["claude-code"],
-    authority={
-        "origin": "code.claude.com",
-        "reference": "https://code.claude.com/docs/en/plugins-reference.md#hook-troubleshooting",
-    },
+    authority={"origin": "code.claude.com", "reference": "https://code.claude.com/docs/en/hooks.md#configuration"},
     fixable=True,
 )
 def check_hk005(hook_entries: Iterable[object], base_dir: Path) -> list[ValidationIssue]:
@@ -1056,7 +1053,7 @@ def check_hk005(hook_entries: Iterable[object], base_dir: Path) -> list[Validati
     ```
 
     ## References
-    - [Claude Code plugins reference: hook troubleshooting](https://code.claude.com/docs/en/plugins-reference.md#hook-troubleshooting)
+    - [Claude Code Hooks: Configuration](https://code.claude.com/docs/en/hooks.md#configuration)
     """
     issues: list[ValidationIssue] = []
 

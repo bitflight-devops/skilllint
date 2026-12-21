@@ -56,14 +56,14 @@ def injected_commands(content: str, body_start: int = 0) -> Iterator[InjectedCom
     platforms=["claude-code"],
     authority={
         "origin": "code.claude.com",
-        "reference": "https://code.claude.com/docs/en/errors.md#no-shell-command-was-run",
+        "reference": "https://code.claude.com/docs/en/errors.md#no-shell-command-in-a-skill-or-command-was-run",
     },
 )
 def check_cb001(content: str, path: Path, *, body_start: int = 0, shell: str | None = None) -> list[ValidationIssue]:
     r"""## CB001 — Forbidden literal character in an injected command
 
     ## What it does
-    Checks inline (`!command`) and fenced (` ```! `) injected shell commands
+    Checks inline (`` !`<command>` ``) and fenced (` ```! `) injected shell commands
     for raw control characters other than tab or newline, and for PowerShell-only
     refused characters (`U+FEFF`, `U+180E`) when `shell="powershell"`.
 
@@ -86,7 +86,7 @@ def check_cb001(content: str, path: Path, *, body_start: int = 0, shell: str | N
     ```
 
     ## References
-    - [Claude Code errors: no shell command was run](https://code.claude.com/docs/en/errors.md#no-shell-command-was-run)
+    - [Claude Code errors: no shell command in a skill or command was run](https://code.claude.com/docs/en/errors.md#no-shell-command-in-a-skill-or-command-was-run)
     """
     issues: list[ValidationIssue] = []
     for command in injected_commands(content, body_start):
@@ -106,7 +106,7 @@ def check_cb001(content: str, path: Path, *, body_start: int = 0, shell: str | N
                     platform="claude-code",
                     line=content.count("\n", 0, offset) + 1,
                     source_location=SourceLocation.from_offsets(path, content, offset, offset + 1),
-                    docs_url="https://code.claude.com/docs/en/errors.md#no-shell-command-was-run",
+                    docs_url="https://code.claude.com/docs/en/errors.md#no-shell-command-in-a-skill-or-command-was-run",
                     suggestion="Remove the literal character from the injected command.",
                 )
             )

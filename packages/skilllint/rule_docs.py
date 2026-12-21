@@ -28,7 +28,10 @@ if TYPE_CHECKING:
 OPENAI_CODEX_SECURITY_COMPAT_URL = (
     "https://github.com/openai/codex-security/blob/main/.github/scripts/check_plugin_source_compatibility.mts"
 )
-OPENAI_INSPIRED_RULES: frozenset[str] = frozenset({"SK010", "SK011", "SK012", "PL008"})
+OPENAI_CODEX_SECURITY_REPO_URL = "https://github.com/openai/codex-security"
+OPENAI_SCRIPT_INSPIRED_RULES: frozenset[str] = frozenset({"SK010", "PL008"})
+OPENAI_CORPUS_INSPIRED_RULES: frozenset[str] = frozenset({"SK011", "SK012"})
+OPENAI_INSPIRED_RULES: frozenset[str] = OPENAI_SCRIPT_INSPIRED_RULES | OPENAI_CORPUS_INSPIRED_RULES
 
 _EXAMPLES_MARKER_RE = re.compile(r"<!--\s*examples:\s*(\w+)\s*-->", re.IGNORECASE)
 _FENCE_LINE_RE = re.compile(r"^\s*(```+|~~~+)")
@@ -326,7 +329,7 @@ def _check_examples_and_provenance(
                     )
                 )
 
-    if entry.id in OPENAI_INSPIRED_RULES and (
+    if entry.id in OPENAI_SCRIPT_INSPIRED_RULES and (
         not refs_body.strip() or OPENAI_CODEX_SECURITY_COMPAT_URL not in refs_body
     ):
         violations.append(
@@ -334,6 +337,18 @@ def _check_examples_and_provenance(
                 entry.id,
                 "missing-openai-reference",
                 f"Rule {entry.id} must cite {OPENAI_CODEX_SECURITY_COMPAT_URL} in '## References'",
+            )
+        )
+    elif entry.id in OPENAI_CORPUS_INSPIRED_RULES and (
+        not refs_body.strip()
+        or OPENAI_CODEX_SECURITY_REPO_URL not in refs_body
+        or OPENAI_CODEX_SECURITY_COMPAT_URL in refs_body
+    ):
+        violations.append(
+            RuleDocViolation(
+                entry.id,
+                "missing-openai-reference",
+                f"Rule {entry.id} must cite {OPENAI_CODEX_SECURITY_REPO_URL} (not {OPENAI_CODEX_SECURITY_COMPAT_URL}) in '## References'",
             )
         )
     return violations

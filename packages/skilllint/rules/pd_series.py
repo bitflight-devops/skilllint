@@ -324,15 +324,15 @@ def check_pd004(path: Path) -> list[ValidationIssue]:
     platforms=["agentskills"],
     authority={
         "origin": "platform.claude.com",
-        "reference": _AUTHORING_URL + "#structure-longer-reference-files-with-a-table-of-contents",
+        "reference": _AUTHORING_URL + "#structure-longer-reference-files-with-table-of-contents",
     },
 )
 def check_pd005(path: Path) -> list[ValidationIssue]:
     r"""## PD005 — Recommend a contents section for linked references over 100 lines
 
     ## What it does
-    Checks whether linked Markdown files under `references/` that exceed 100
-    lines include a table of contents or contents heading.
+    Checks whether skill-local linked Markdown files that exceed 100 lines
+    include a table of contents or contents heading.
 
     ## Why is this bad?
     Long reference files without a contents section make it harder for agents
@@ -359,7 +359,7 @@ def check_pd005(path: Path) -> list[ValidationIssue]:
     ```
 
     ## References
-    - [Agent Skills Best Practices: Structure longer reference files with a table of contents](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-a-table-of-contents)
+    - [Agent Skills Best Practices: Table of contents](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#structure-longer-reference-files-with-table-of-contents)
     """
     source = path / "SKILL.md" if path.is_dir() else path
     if source.name != "SKILL.md" or (content := _read_markdown(source)) is None:

@@ -100,6 +100,9 @@ def check_sk004(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     description: Use when reviewing Python pull requests for typing, error handling, and test coverage.
     ---
     ```
+
+    ## References
+    - [AgentSkills Specification](https://agentskills.io/specification) (1,024-character upper bound; 20-character lower bound is a lint opinion)
     """
     from skilllint.frontmatter_core import RECOMMENDED_DESCRIPTION_LENGTH  # noqa: PLC0415
 
@@ -351,16 +354,16 @@ def check_sk007(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     severity="error",
     category="skill",
     platforms=["agentskills"],
-    authority={"origin": "anthropic.com", "reference": _SKILLS_SPEC_URL},
+    authority={"origin": "agentskills.io", "reference": "/specification#name-field"},
     registration_only=True,
 )
 def check_sk008(frontmatter: dict[str, object], path: Path, file_type: str) -> list[ValidationIssue]:
     """## SK008 — Skill directory name violates naming convention
 
     ## What it does
-    Checks that the parent directory of `SKILL.md` uses lowercase letters,
-    digits, and single hyphens only, with no leading, trailing, or consecutive
-    hyphens, no underscores, and at most 64 characters.
+    Checks that the parent directory of `skills/<name>/SKILL.md` uses lowercase
+    letters, digits, and single hyphens only, with no leading, trailing, or
+    consecutive hyphens, no underscores, and at most 64 characters.
 
     ## Why is this bad?
     Agent Skills loaders require the skill directory name to match the
@@ -379,8 +382,8 @@ def check_sk008(frontmatter: dict[str, object], path: Path, file_type: str) -> l
     ```
 
     ## References
+    - [AgentSkills Specification: Name field](https://agentskills.io/specification#name-field)
     - [Claude Code Skills documentation](https://docs.anthropic.com/en/docs/claude-code/skills)
-    - [Agent Skills specification](https://agentskills.io/specification.md)
     """
     return []
 
@@ -721,7 +724,7 @@ def check_sk011(frontmatter: dict[str, object], path: Path, *, sibling_count: in
     ```
 
     ## References
-    - Inspired by [OpenAI Codex Security plugin compatibility check](https://github.com/openai/codex-security/blob/main/.github/scripts/check_plugin_source_compatibility.mts) (opt-in lint opinion; no upstream Agent Skills spec mandate).
+    - Inspired by [OpenAI Codex Security](https://github.com/openai/codex-security) multi-skill plugin conventions (opt-in lint opinion; no upstream Agent Skills spec mandate).
     """
     if sibling_count < _MIN_COLLECTION_SKILLS:
         return []
@@ -794,7 +797,7 @@ def check_sk012(
     ```
 
     ## References
-    - Inspired by [OpenAI Codex Security plugin compatibility check](https://github.com/openai/codex-security/blob/main/.github/scripts/check_plugin_source_compatibility.mts) (opt-in lint opinion; no upstream Agent Skills spec mandate).
+    - Inspired by [OpenAI Codex Security](https://github.com/openai/codex-security) multi-skill plugin conventions (opt-in lint opinion; no upstream Agent Skills spec mandate).
     """
     active = [profile for profile in profiles if not profile.disable_model_invocation and profile.description.strip()]
     if len(active) < _MIN_COLLECTION_SKILLS:

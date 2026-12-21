@@ -136,7 +136,7 @@ def _make_violation(code: str, severity: str, message: str, fix: str | None = No
     "AS001",
     severity="error",
     category="skill",
-    authority={"origin": "agentskills.io", "reference": "/specification#skill-naming"},
+    authority={"origin": "agentskills.io", "reference": "/specification#name-field"},
 )
 def _check_as001(name: str | None) -> dict | None:
     """## AS001 — SKILL.md declares no name field
@@ -169,7 +169,7 @@ def _check_as001(name: str | None) -> dict | None:
     Add a `name` field to the frontmatter matching the skill directory.
 
     ## References
-    - [AgentSkills Specification: Skill naming](https://agentskills.io/specification#skill-naming)
+    - [AgentSkills Specification: Name field](https://agentskills.io/specification#name-field)
     """
     if name is None:
         return _make_violation("AS001", "error", "name field is missing")
@@ -216,7 +216,7 @@ def _extract_tools_list(path: pathlib.Path, field: str = "allowed-tools") -> lis
     "AS008",
     severity="warning",
     category="skill",
-    authority={"origin": "agentskills.io", "reference": "/specification#tools-field"},
+    authority={"origin": "agentskills.io", "reference": "/specification#allowed-tools-field"},
 )
 def _check_as008(tools: list[str], path: pathlib.Path) -> list[dict]:
     """## AS008 — MCP tool name references an unknown or incorrectly-cased server
@@ -251,7 +251,7 @@ def _check_as008(tools: list[str], path: pathlib.Path) -> list[dict]:
     ```
 
     ## References
-    - [AgentSkills Specification: Tools field](https://agentskills.io/specification#tools-field)
+    - [AgentSkills Specification: Allowed tools field](https://agentskills.io/specification#allowed-tools-field)
     """
     if not any(tool.startswith("mcp__") for tool in tools):
         return []

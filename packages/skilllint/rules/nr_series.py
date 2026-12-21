@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 # components. (Previously this rule cited agentskills.io/specification.md,
 # which says nothing about traversal, boundaries, escaping, or symlinks —
 # verified via `grep -ci` returning 0 for those terms against the cached spec.)
-_NR002_PATH_TRAVERSAL_URL = "https://code.claude.com/docs/en/plugins-reference.md#path-traversal-limitations"
+_NR002_PATH_TRAVERSAL_URL = "https://code.claude.com/docs/en/plugins-reference.md#containment-and-existence"
 
 
 # ---------------------------------------------------------------------------
@@ -545,7 +545,7 @@ def check_nr002(content: str, path: Path) -> list[ValidationIssue]:
     ```
 
     ## References
-    - [Claude Code Plugins Reference: Path traversal limitations](https://code.claude.com/docs/en/plugins-reference.md#path-traversal-limitations)
+    - [Claude Code Plugins Reference: Containment and existence](https://code.claude.com/docs/en/plugins-reference.md#containment-and-existence)
     """
     scoped = _scoped_references(content, path)
     if scoped is None:

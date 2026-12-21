@@ -5,7 +5,13 @@ from __future__ import annotations
 from typing import Literal
 
 from skilllint.fixture_loader import FIXTURES_ROOT, FixtureCase
-from skilllint.rule_docs import OPENAI_CODEX_SECURITY_COMPAT_URL, parse_rule_doc, render_rule_doc, validate_rule_doc
+from skilllint.rule_docs import (
+    OPENAI_CODEX_SECURITY_COMPAT_URL,
+    OPENAI_CODEX_SECURITY_REPO_URL,
+    parse_rule_doc,
+    render_rule_doc,
+    validate_rule_doc,
+)
 from skilllint.rule_registry import ClientLoadBehavior, RuleAuthority, RuleCategory, RuleEntry
 
 
@@ -227,6 +233,32 @@ def test_validate_rule_doc_enforces_authority_client_behavior_and_openai_links()
         default_enabled=False,
     )
     assert validate_rule_doc(sk010_valid) == []
+
+    sk011_wrong = _make_entry(
+        _valid_docstring(
+            "SK011",
+            extra=f"""
+    ## References
+    - [Codex Security]({OPENAI_CODEX_SECURITY_COMPAT_URL})
+    """,
+        ),
+        rule_id="SK011",
+        default_enabled=False,
+    )
+    assert {v.check for v in validate_rule_doc(sk011_wrong)} == {"missing-openai-reference"}
+
+    sk011_valid = _make_entry(
+        _valid_docstring(
+            "SK011",
+            extra=f"""
+    ## References
+    - [Codex Security]({OPENAI_CODEX_SECURITY_REPO_URL})
+    """,
+        ),
+        rule_id="SK011",
+        default_enabled=False,
+    )
+    assert validate_rule_doc(sk011_valid) == []
 
 
 def test_validate_rule_doc_allows_token_count_why_it_matters_and_single_example() -> None:

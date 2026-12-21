@@ -130,7 +130,7 @@ def _registered_component_files(manifest: dict[str, YamlValue], plugin_dir: Path
     platforms=["claude-code"],
     authority={
         "origin": "code.claude.com",
-        "reference": "https://code.claude.com/docs/en/plugins-reference.md#path-behavior-rules",
+        "reference": "https://code.claude.com/docs/en/plugins-reference.md#how-each-key-combines-with-its-default-location",
     },
 )
 def check_pr001(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[ValidationIssue]:
@@ -165,7 +165,7 @@ def check_pr001(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
     ```
 
     ## References
-    - [Claude Code Plugins Reference: Path behavior rules](https://code.claude.com/docs/en/plugins-reference.md#path-behavior-rules)
+    - [Claude Code Plugins Reference: How each key combines with its default location](https://code.claude.com/docs/en/plugins-reference.md#how-each-key-combines-with-its-default-location)
     """
     _actual_skills, actual_agents, actual_commands = find_actual_capabilities(plugin_dir)
     registered_agents = _registered_component_files(manifest, plugin_dir, "agents")
@@ -215,10 +215,10 @@ def check_pr001(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
     severity="error",
     category="plugin-registration",
     platforms=["claude-code"],
-    # No authority: no vendor doc requires validating that a registered
-    # skills/agents/commands path resolves on disk before load. This
-    # existence check is skilllint's own robustness check, not a claim
-    # traceable to an upstream spec.
+    authority={
+        "origin": "code.claude.com",
+        "reference": "https://code.claude.com/docs/en/plugins/manifest-reference.md#containment-and-existence",
+    },
 )
 def check_pr002(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[ValidationIssue]:
     """## PR002 — Registered capability path does not exist
@@ -247,6 +247,9 @@ def check_pr002(manifest: dict[str, YamlValue], plugin_dir: Path) -> list[Valida
       "skills": ["./skills/existing-skill"]
     }
     ```
+
+    ## References
+    - [Claude Code Plugin Manifest Reference: Containment and existence](https://code.claude.com/docs/en/plugins/manifest-reference.md#containment-and-existence)
     """
     issues: list[ValidationIssue] = []
 

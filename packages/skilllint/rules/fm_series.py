@@ -90,7 +90,7 @@ def _make_issue(
 
 @skilllint_rule(
     "FM001",
-    severity="warning",  # default severity; FM001 is file-type-aware (see function body)
+    severity="error",
     category="frontmatter",
     platforms=["agentskills"],
     # `reference` omitted: this rule serves skills, agents and commands, whose
@@ -102,14 +102,16 @@ def _make_issue(
     # Only the missing/empty-description branch matches the guide's classified
     # behavior — see the "Client behaviour" docstring paragraph below.
     client_load_behavior="skip-skill",
+    registration_only=True,
 )
 def check_fm001(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM001 — Missing required field
 
     ## What it does
-    Checks that `name` and `description` are present and non-empty in
-    frontmatter. For agents, both are errors; for skills, missing `name` or
-    `description` is a warning.
+    Checks that required `name` and `description` fields are present and
+    non-empty in frontmatter: missing `description` on skills and missing
+    `name` or `description` on agents are reported as errors (missing `name`
+    on skills is reported separately by `AS001`).
 
     ## Why is this bad?
     Without `name` and `description`, clients cannot reliably identify,
@@ -137,44 +139,15 @@ def check_fm001(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     "Description is missing or empty → skip the skill (a description is
     essential for disclosure), log the error"
     (https://agentskills.io/client-implementation/adding-skills-support#lenient-validation).
-    FM001 also fires on a missing `name` and on agent files (where both fields
-    are error-severity, not warning) — the guide does not classify those
-    branches, so `client_load_behavior` describes only the description branch.
+    FM001 also fires on agent files (missing `name` or `description`, both
+    error-severity) — the guide does not classify agent files, so
+    `client_load_behavior` describes only the skill description branch.
 
     ## References
     - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     - [Claude Code Sub-agents](https://docs.anthropic.com/en/docs/claude-code/sub-agents)
     """
-    is_agent = file_type == "agent"
-    severity: Literal["error", "warning"] = "error" if is_agent else "warning"
-
-    issues: list[ValidationIssue] = []
-
-    name_val = frontmatter.get("name")
-    if name_val is None or (isinstance(name_val, str) and not name_val.strip()):
-        issues.append(
-            _make_issue(
-                field="name",
-                severity=severity,
-                message="Missing required field: name",
-                code="FM001",
-                suggestion="Add `name: your-name` to the frontmatter block",
-            )
-        )
-
-    desc_val = frontmatter.get("description")
-    if desc_val is None or (isinstance(desc_val, str) and not desc_val.strip()):
-        issues.append(
-            _make_issue(
-                field="description",
-                severity=severity,
-                message="Missing required field: description",
-                code="FM001",
-                suggestion="Add `description: <what this does>` to the frontmatter block",
-            )
-        )
-
-    return issues
+    return []
 
 
 # ---------------------------------------------------------------------------
@@ -656,6 +629,7 @@ def check_fm010(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     describes only the directory-mismatch and length branches.
 
     ## References
+    - [AgentSkills Specification: Frontmatter](https://agentskills.io/specification#frontmatter)
     - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     """
     name_val = frontmatter.get("name")
