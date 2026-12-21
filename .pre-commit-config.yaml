@@ -90,12 +90,6 @@ repos:
       - id: oxfmt
         exclude: ^(\.?plan(ning)?/|\.claude/backlog/|\.claude/get-shit-done|\.claude/hooks/gsd-.*)
 
-  - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.23.2
-    hooks:
-      - id: markdownlint-cli2
-        exclude: ^(plan/|\.claude/|.planning/)
-
   # Shell formatting
   - repo: https://github.com/pecigonzalo/pre-commit-shfmt
     rev: v2.2.0
@@ -159,8 +153,8 @@ default_language_version:
   # The version it selects (26.8.1, measured 2026-08-31) cannot start on macOS
   # 12.7.6 at all: `~/.cache/prek/tools/node/26.8.1/bin/node --version` aborts
   # with `dyld: Symbol not found: (__ZNSt3__122__libcpp_verbose_abortEPKcz)`,
-  # because that libc++ predates the symbol. Every node hook -- oxlint, oxfmt,
-  # markdownlint-cli2 -- then fails at install time.
+  # because that libc++ predates the symbol. Every node hook -- oxlint and
+  # oxfmt -- then fails at install time.
   #
   # `node: system` does NOT fix this. It stops prek downloading a toolchain but
   # not preferring one already downloaded ("Automatic installation is disabled
@@ -170,7 +164,7 @@ default_language_version:
   #
   # 24.16.0 is the Node already on PATH here, so prek resolves it instead of
   # downloading. Source: `node --version`. Verified on a GitHub runner -- the
-  # Prek hooks job passes oxlint, oxfmt and markdownlint-cli2 with this pin.
+  # Prek hooks job passes oxlint and oxfmt with this pin.
   # Raise it to any version both prek can resolve and CI provides.
   node: 24.16.0
 

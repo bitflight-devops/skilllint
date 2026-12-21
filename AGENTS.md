@@ -123,7 +123,7 @@ the completion gate below.
 ## Verifying a change
 
 ```sh
-uv run prek run --all-files   # ruff, ruff-format, ty, actionlint, markdownlint, shellcheck, ...
+uv run prek run --all-files   # ruff, ruff-format, ty, actionlint, shellcheck, ...
 uv run pytest                 # not a prek hook
 ```
 
