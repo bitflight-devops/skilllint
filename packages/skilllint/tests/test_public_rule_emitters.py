@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 
 _PUBLIC_EMITTER_INVENTORY: Final[dict[str, str]] = {
+    "FM001": "fixture:missing-description",
     "FM002": "fixture:unclosed-brace",
     "FM003": "fixture:no-frontmatter",
     "FM005": "fixture:wrong-type-metadata",

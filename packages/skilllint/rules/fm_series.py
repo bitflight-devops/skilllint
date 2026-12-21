@@ -90,7 +90,7 @@ def _make_issue(
 
 @skilllint_rule(
     "FM001",
-    severity="warning",  # default severity; FM001 is file-type-aware (see function body)
+    severity="error",
     category="frontmatter",
     platforms=["agentskills"],
     # `reference` omitted: this rule serves skills, agents and commands, whose
@@ -102,14 +102,16 @@ def _make_issue(
     # Only the missing/empty-description branch matches the guide's classified
     # behavior — see the "Client behaviour" docstring paragraph below.
     client_load_behavior="skip-skill",
+    registration_only=True,
 )
 def check_fm001(frontmatter: dict, path: Path, file_type: str) -> list[ValidationIssue]:
     """## FM001 — Missing required field
 
     ## What it does
-    Checks that `name` and `description` are present and non-empty in
-    frontmatter. For agents, both are errors; for skills, missing `name` or
-    `description` is a warning.
+    Checks that required `name` and `description` fields are present and
+    non-empty in frontmatter: missing `description` on skills and missing
+    `name` or `description` on agents are reported as errors (missing `name`
+    on skills is reported separately by `AS001`).
 
     ## Why is this bad?
     Without `name` and `description`, clients cannot reliably identify,
@@ -656,6 +658,7 @@ def check_fm010(frontmatter: dict, path: Path, file_type: str) -> list[Validatio
     describes only the directory-mismatch and length branches.
 
     ## References
+    - [AgentSkills Specification: Frontmatter](https://agentskills.io/specification#frontmatter)
     - [Claude Code Skills](https://docs.anthropic.com/en/docs/claude-code/skills)
     """
     name_val = frontmatter.get("name")

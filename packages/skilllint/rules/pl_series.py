@@ -78,7 +78,7 @@ if TYPE_CHECKING:
 # Official plugin.json schema (plugin manifest)
 PLUGIN_MANIFEST_SCHEMA_URL = "https://code.claude.com/docs/en/plugins/manifest-reference.md#fields"
 # Claude Code marketplace.json top-level keys (not plugin-manifest fields at root)
-MARKETPLACE_MANIFEST_SCHEMA_URL = "https://code.claude.com/docs/en/plugin-marketplaces.md#marketplace-schema"
+MARKETPLACE_MANIFEST_SCHEMA_URL = "https://code.claude.com/docs/en/plugin-marketplaces.md#create-a-marketplace"
 # Documented marketplace.json root keys. Source: cached via
 # `skilllint docs fetch <MARKETPLACE_MANIFEST_SCHEMA_URL>` into
 # .claude/vendor/sources/plugin-marketplaces-*.md, section "Marketplace schema"
@@ -300,7 +300,10 @@ def claude_validation_failure_issue(stdout: str, stderr: str) -> ValidationIssue
     severity="error",
     category="plugin",
     platforms=["claude-code"],
-    authority={"origin": "code.claude.com", "reference": PLUGIN_MANIFEST_SCHEMA_URL},
+    authority={
+        "origin": "code.claude.com",
+        "reference": "https://code.claude.com/docs/en/plugins/manifest-reference.md#manifest-file",
+    },
 )
 def check_pl001(claude_output: str) -> list[ValidationIssue]:
     r"""## PL001 — Missing plugin.json file
@@ -310,8 +313,10 @@ def check_pl001(claude_output: str) -> list[ValidationIssue]:
     directory, based on `claude plugin validate` output.
 
     ## Why is this bad?
-    Without `.claude-plugin/plugin.json`, Claude Code cannot register or load
-    the plugin, and `claude plugin validate` fails.
+    Although `.claude-plugin/plugin.json` is optional when Claude Code loads
+    components from the standard layout, `claude plugin validate` fails without
+    a manifest and no custom plugin metadata or component overrides can be
+    declared.
 
     ## Example
     ```text
@@ -333,7 +338,7 @@ def check_pl001(claude_output: str) -> list[ValidationIssue]:
     ```
 
     ## References
-    - [Claude Code Plugin Manifest Reference](https://code.claude.com/docs/en/plugins/manifest-reference.md#fields)
+    - [Claude Code Plugin Manifest Reference: Manifest file](https://code.claude.com/docs/en/plugins/manifest-reference.md#manifest-file)
     """
     return _claude_output_issues("PL001", claude_output)
 
@@ -745,8 +750,11 @@ def check_pl004(claude_output: str) -> list[ValidationIssue]:
     r"""## PL004 — Component path does not start with './'
 
     ## What it does
-    Checks that component paths listed in `plugin.json` (`skills`, `agents`,
-    and `commands`) are relative paths beginning with `./`.
+    Checks that component and configuration paths listed in `plugin.json`
+    (`skills`, `agents`, `commands`, `hooks`, `mcpServers`, `lspServers`,
+    `outputStyles`, `workflows`, `types`, `experimental.themes`, and
+    `experimental.monitors`) are relative paths beginning with `./` and remain
+    contained within the plugin root.
 
     ## Why is this bad?
     Claude Code requires explicit `./`-prefixed relative paths for plugin
@@ -926,7 +934,7 @@ def check_pl006(plugin_dir: Path) -> list[ValidationIssue]:
     keys.
 
     ## References
-    - [Claude Code Plugin Marketplaces Schema](https://code.claude.com/docs/en/plugin-marketplaces.md#marketplace-schema)
+    - [Claude Code Plugin Marketplaces](https://code.claude.com/docs/en/plugin-marketplaces.md#create-a-marketplace)
     """
     mp_path = plugin_dir / ".claude-plugin" / "marketplace.json"
     if not mp_path.exists():
