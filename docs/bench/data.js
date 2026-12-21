@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797806997741,
+  "lastUpdate": 1797822828736,
   "repoUrl": "https://github.com/bitflight-devops/skilllint",
   "entries": {
     "Benchmark": [
@@ -1049,6 +1049,48 @@ window.BENCHMARK_DATA = {
           {
             "name": "files_per_second",
             "value": 50.019,
+            "unit": "files/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Jamie Nelson",
+            "username": "Jamie-BitFlight",
+            "email": "jamie@bitflight.io"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "9a4251dd7411911f5de7e9ee1fc43cbf323643e8",
+          "message": "fix(rules): align rule docs, anchors, and FM001 registration with upstream and runtime (#413)\n\n* fix(rules): align rule docs, anchors, and FM001 registration with upstream and runtime\n\n* fix(rules): complete FM001 stub, CB001 docs_url, PD005 provenance, and NR002 test\n\n* chore(prek): remove markdownlint-cli2 hook and config",
+          "timestamp": "2026-12-21T03:05:25Z",
+          "url": "https://github.com/bitflight-devops/skilllint/commit/9a4251dd7411911f5de7e9ee1fc43cbf323643e8"
+        },
+        "date": 1797822828100,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "scan_min_ms",
+            "value": 24654.291,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_mean_ms",
+            "value": 25208.731,
+            "unit": "ms"
+          },
+          {
+            "name": "scan_max_ms",
+            "value": 26144.937,
+            "unit": "ms"
+          },
+          {
+            "name": "files_per_second",
+            "value": 39.708,
             "unit": "files/s"
           }
         ]
