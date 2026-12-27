@@ -107,6 +107,20 @@ def test_rejects_new_or_widened_directive(repository: Path, before: str, after: 
     assert f"example.py:{line}" in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("directive", ["# noqa: F401", "# ruff: ignore[unused-import]", "# noqa"])
+def test_rejects_new_import_under_existing_opening_line_suppression(repository: Path, directive: str) -> None:
+    source = repository / "example.py"
+    source.write_text(f"from os import (  {directive}\n    path,\n)\n", encoding="utf-8")
+    base = _commit(repository, "Baseline import")
+    source.write_text(f"from os import (  {directive}\n    path,\n    name,\n)\n", encoding="utf-8")
+    _commit(repository, "Add an import under the existing suppression")
+
+    result = _check(repository, base)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "example.py:1: new or widened Ruff suppression (F401)" in result.stderr
+
+
 @pytest.mark.parametrize(
     ("before", "after"),
     [
@@ -190,6 +204,10 @@ def test_accepts_rename_but_rejects_copy_with_same_suppression(repository: Path)
             '[tool.ruff.lint]\nselect = ["F401"]\nignore = ["F"]\n',
             '[tool.ruff.lint]\nselect = ["F401"]\nignore = ["F", "F401"]\n',
         ),
+        (
+            '[tool.ruff.lint.per-file-ignores]\n"tests/*.py" = ["F401"]\n',
+            '[tool.ruff.lint.per-file-ignores]\n"src/example.py" = ["F401"]\n',
+        ),
     ],
     ids=[
         "additional-global-rule",
@@ -197,6 +215,7 @@ def test_accepts_rename_but_rejects_copy_with_same_suppression(repository: Path)
         "activated-top-level-ignore",
         "different-rule-family",
         "more-specific-ignore",
+        "different-directory",
     ],
 )
 def test_rejects_widened_ruff_configuration(repository: Path, before: str, after: str) -> None:
@@ -224,6 +243,10 @@ def test_rejects_widened_ruff_configuration(repository: Path, before: str, after
             '[lint.extend-per-file-ignores]\n"example.py" = ["F401"]\n',
         ),
         ('[lint.per-file-ignores]\n"*.py" = ["F401"]\n', '[lint.per-file-ignores]\n"example.py" = ["F401"]\n'),
+        (
+            '[lint.per-file-ignores]\n"tests/*.py" = ["F401"]\n',
+            '[lint.per-file-ignores]\n"tests/example.py" = ["F401"]\n',
+        ),
         ('[lint]\nignore = ["F401"]\n', '[lint.per-file-ignores]\n"example.py" = ["F401"]\n'),
     ],
     ids=[
@@ -233,6 +256,7 @@ def test_rejects_widened_ruff_configuration(repository: Path, before: str, after
         "rule-name",
         "per-file-alias",
         "narrower-pattern",
+        "narrower-directory-pattern",
         "global-to-per-file",
     ],
 )

@@ -146,8 +146,22 @@ def _ruff_codes(match: re.Match[str]) -> tuple[str, ...]:
     return codes if all(_RUFF_SELECTOR.fullmatch(code) for code in codes) else ()
 
 
+def _scoped_suppressions(
+    line: int, scope: _Scope, rows: frozenset[int], selectors: frozenset[str], imports: dict[int, frozenset[int]]
+) -> Iterator[_Suppression]:
+    if scope == "line" and (span := imports.get(line)) and ({"F401", _BLANKET} & selectors):
+        yield _Suppression(line, "line", span, frozenset({"F401"}))
+        selectors -= {"F401"}
+    if selectors:
+        yield _Suppression(line, scope, rows, selectors)
+
+
 def _comment_suppressions(
-    comment: tokenize.TokenInfo, code_rows: list[int], statements: dict[int, frozenset[int]], names: dict[str, str]
+    comment: tokenize.TokenInfo,
+    code_rows: list[int],
+    statements: dict[int, frozenset[int]],
+    names: dict[str, str],
+    imports: dict[int, frozenset[int]],
 ) -> list[_Suppression]:
     line, column = comment.start
     suppressions = []
@@ -158,7 +172,8 @@ def _comment_suppressions(
             continue
         if legacy_scope not in legacy_scopes:
             legacy_scopes.add(legacy_scope)
-            suppressions.append(_Suppression(line, legacy_scope, frozenset({line}), _noqa_selectors(match["rest"])))
+            selectors = _noqa_selectors(match["rest"])
+            suppressions.extend(_scoped_suppressions(line, legacy_scope, frozenset({line}), selectors, imports))
     for match in _RUFF.finditer(comment.string):
         if match["action"] in {"disable", "enable"}:
             continue
@@ -175,7 +190,7 @@ def _comment_suppressions(
                 row = code_rows[next_code]
                 statement = statements[row]
                 rows = frozenset({row}) if min(statement) < line else statement
-        suppressions.append(_Suppression(line, scope, rows, selectors))
+        suppressions.extend(_scoped_suppressions(line, scope, rows, selectors, imports))
     return suppressions
 
 
@@ -232,12 +247,20 @@ def _python_source(raw: bytes, names: dict[str, str]) -> _PythonSource:
     lines = text.split("\n")
     tokens = list(tokenize.generate_tokens(StringIO(text).readline))
     code_rows, statements = _code_rows(tokens)
+    imports = {
+        min(span): span
+        for token in tokens
+        if token.type == tokenize.NAME
+        and token.string == "import"
+        and (span := statements.get(token.start[0]))
+        and len(span) > 1
+    }
     suppressions = []
     for token in tokens:
         if token.type == tokenize.COMMENT:
             line, column = token.start
             lines[line - 1] = lines[line - 1][:column].rstrip()
-            suppressions.extend(_comment_suppressions(token, code_rows, statements, names))
+            suppressions.extend(_comment_suppressions(token, code_rows, statements, names, imports))
     suppressions.extend(_block_suppressions(tokens, code_rows, names))
     single_statement_rows = frozenset(row for row, statement in statements.items() if len(statement) == 1)
     return _PythonSource(lines, single_statement_rows, suppressions)
@@ -367,9 +390,14 @@ def _config_suppressions(settings: RuffSettings, catalog: list[RuffRule]) -> _Co
 def _covers_file_pattern(before: str, after: str) -> bool:
     if before == after:
         return True
-    if "/" in before or before.startswith("!") or any(char in before for char in "[]{}\\"):
+    if before.startswith("!") or any(char in before for char in "[]{}\\") or any(char in after for char in "*?[]{}!\\"):
         return False
-    return not any(char in after for char in "*?[]{}!\\") and fnmatchcase(PurePosixPath(after).name, before)
+    if "/" not in before:
+        return fnmatchcase(PurePosixPath(after).name, before)
+    old_parts, new_parts = before.split("/"), after.split("/")
+    return len(old_parts) == len(new_parts) and all(
+        fnmatchcase(component, glob) for glob, component in zip(old_parts, new_parts, strict=True)
+    )
 
 
 def _config_violations(base: _ConfigSuppressions, head: _ConfigSuppressions) -> list[tuple[int, str]]:
