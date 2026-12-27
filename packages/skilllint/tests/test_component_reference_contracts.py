@@ -175,18 +175,18 @@ def test_symlink_parent_traversal_keeps_its_real_target(
 
 @pytest.mark.parametrize("kind", ["agents", "commands"])
 @pytest.mark.parametrize("scalar", [False, True])
+@pytest.mark.parametrize("directory", [False, True])
 @pytest.mark.parametrize("platform", [[], ["--platform", "claude_code"]])
 def test_cli_validates_custom_agent_and_command_frontmatter(
-    tmp_path: Path, kind: ComponentKind, platform: list[str], *, scalar: bool
+    tmp_path: Path, kind: ComponentKind, platform: list[str], *, scalar: bool, directory: bool
 ) -> None:
     target = tmp_path / "custom/reviewer.md"
     target.parent.mkdir()
     target.write_text("---\nname: reviewer\ndescription: [oops\n---\n")
     manifest = tmp_path / ".claude-plugin/plugin.json"
     manifest.parent.mkdir()
-    manifest.write_text(
-        json.dumps({"name": "demo", kind: "./custom/reviewer.md" if scalar else ["./custom/reviewer.md"]})
-    )
+    source = "./custom/" if directory else "./custom/reviewer.md"
+    manifest.write_text(json.dumps({"name": "demo", kind: source if scalar else [source]}))
     result = CliRunner().invoke(app, ["check", str(tmp_path), "--json", *platform])
     if kind == "commands":
         assert result.exit_code == 0, result.output
