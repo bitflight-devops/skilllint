@@ -3,62 +3,60 @@
 from __future__ import annotations
 
 import argparse
-import json
+import ast
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tokenize
-import tomllib
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
+from collections import Counter, deque
 from collections.abc import Iterator
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from enum import IntEnum, auto
+from fnmatch import fnmatchcase
 from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import PurePosixPath
 from typing import Literal
 
-_PYTHON_SUFFIXES = {".py", ".pyi", ".pyw"}
-_PYTHON_MAGICS = {
-    "%%capture",
-    "%%debug",
-    "%%ipytest",
-    "%%prun",
-    "%%pypy",
-    "%%python",
-    "%%python3",
-    "%%time",
-    "%%timeit",
-}
+from skilllint.boundary.ruff_suppression_ingest import (
+    RuffRule,
+    RuffSettings,
+    parse_notebook_source,
+    parse_ruff_catalog,
+    parse_ruff_config,
+)
+
+_SOURCE_SUFFIXES = {".py", ".pyi", ".pyw", ".ipynb"}
 _CONFIG_NAMES = {"pyproject.toml", "ruff.toml", ".ruff.toml"}
 _NOQA = re.compile(r"#\s*(?P<file>(?:ruff|flake8)\s*:\s*)?(?i:noqa)(?=$|[\s:#])(?P<rest>[^#]*)")
 _NOQA_CODE = re.compile(r"[A-Z]+[0-9]+")
 _NOQA_DELIMITERS = re.compile(r"^[\s,]+")
-_RUFF = re.compile(r"#\s*ruff\s*:\s*(?P<action>file-ignore|disable|ignore)\s*\[(?P<codes>[^#\]]+)\]")
+_RUFF = re.compile(r"#\s*ruff\s*:\s*(?P<action>file-ignore|disable|enable|ignore)\s*\[(?P<codes>[^#\]]+)\]")
 _RUFF_SELECTOR = re.compile(r"[a-zA-Z][a-zA-Z0-9_:-]*")
-_RULE_PREFIX = re.compile(r"[A-Z]+[0-9]*")
+_RULE_CODE = re.compile(r"([A-Z]+)([0-9]*)")
 _BLANKET = "*"
 
-Scope = Literal["line", "file", "block"]
+_Scope = Literal["line", "file", "block"]
+_PendingBlocks = dict[tuple[str, tuple[str, ...]], deque[int]]
+_RowKey = str | tuple[str, str]
 
 
 @dataclass(frozen=True)
-class Suppression:
-    """A directive and the Python source rows where it applies."""
-
+class _Suppression:
     line: int
-    scope: Scope
+    scope: _Scope
     rows: frozenset[int]
     selectors: frozenset[str]
 
 
 @dataclass(frozen=True)
-class PythonSource:
-    """Source rows without trailing comments and their suppression directives."""
-
+class _PythonSource:
     lines: list[str]
-    suppressions: list[Suppression]
+    single_statement_rows: frozenset[int]
+    suppressions: list[_Suppression]
 
 
 def _command(*args: str) -> bytes:
@@ -98,20 +96,11 @@ def _blob(revision: str, path: PurePosixPath) -> bytes:
     return _git("cat-file", "blob", f"{revision}:{path}")
 
 
-def _rule_names() -> dict[str, str]:
+def _rule_catalog() -> list[RuffRule]:
     ruff = shutil.which("ruff")
     if ruff is None:
         raise FileNotFoundError("Ruff is required to resolve equivalent rule names and codes")
-    rules: object = json.loads(_command(ruff, "rule", "--all", "--output-format", "json"))
-    if not isinstance(rules, list):
-        raise TypeError("Ruff's rule catalog must be a list")
-    names: dict[str, str] = {}
-    for rule in rules:
-        if not isinstance(rule, dict) or not isinstance(name := rule.get("name"), str):
-            raise TypeError("Ruff's rule catalog must specify each rule name")
-        if isinstance(code := rule.get("code"), str):
-            names[name] = code
-    return names
+    return parse_ruff_catalog(_command(ruff, "rule", "--all", "--output-format", "json"))
 
 
 def _noqa_selectors(rest: str) -> frozenset[str]:
@@ -152,31 +141,31 @@ def _code_rows(tokens: list[tokenize.TokenInfo]) -> tuple[list[int], dict[int, f
     return sorted(rows), statements
 
 
-def _ruff_scope(action: str) -> Scope:
-    if action == "file-ignore":
-        return "file"
-    return "block" if action == "disable" else "line"
+def _ruff_codes(match: re.Match[str]) -> tuple[str, ...]:
+    codes = tuple(code.strip() for code in match["codes"].strip().removesuffix(",").split(","))
+    return codes if all(_RUFF_SELECTOR.fullmatch(code) for code in codes) else ()
 
 
 def _comment_suppressions(
     comment: tokenize.TokenInfo, code_rows: list[int], statements: dict[int, frozenset[int]], names: dict[str, str]
-) -> list[Suppression]:
+) -> list[_Suppression]:
     line, column = comment.start
     suppressions = []
-    legacy_scopes: set[Scope] = set()
+    legacy_scopes: set[_Scope] = set()
     for match in _NOQA.finditer(comment.string):
-        legacy_scope: Scope = "file" if match["file"] else "line"
+        legacy_scope: _Scope = "file" if match["file"] else "line"
         if legacy_scope == "file" and comment.line[:column].strip():
             continue
         if legacy_scope not in legacy_scopes:
             legacy_scopes.add(legacy_scope)
-            suppressions.append(Suppression(line, legacy_scope, frozenset({line}), _noqa_selectors(match["rest"])))
+            suppressions.append(_Suppression(line, legacy_scope, frozenset({line}), _noqa_selectors(match["rest"])))
     for match in _RUFF.finditer(comment.string):
-        scope = _ruff_scope(match["action"])
+        if match["action"] in {"disable", "enable"}:
+            continue
+        scope: _Scope = "file" if match["action"] == "file-ignore" else "line"
         if scope == "file" and column + match.start():
             continue
-        codes = [code.strip() for code in match["codes"].strip().removesuffix(",").split(",")]
-        if not all(_RUFF_SELECTOR.fullmatch(code) for code in codes):
+        if not (codes := _ruff_codes(match)):
             continue
         selectors = frozenset(names.get(code, code) for code in codes)
         rows = frozenset({line})
@@ -186,11 +175,57 @@ def _comment_suppressions(
                 row = code_rows[next_code]
                 statement = statements[row]
                 rows = frozenset({row}) if min(statement) < line else statement
-        suppressions.append(Suppression(line, scope, rows, selectors))
+        suppressions.append(_Suppression(line, scope, rows, selectors))
     return suppressions
 
 
-def _python_source(raw: bytes, names: dict[str, str]) -> PythonSource:
+def _block_suppression(
+    start: int, end: int, codes: tuple[str, ...], code_rows: list[int], names: dict[str, str]
+) -> _Suppression:
+    rows = frozenset(code_rows[bisect_right(code_rows, start) : bisect_left(code_rows, end)])
+    return _Suppression(start, "block", rows or frozenset({start}), frozenset(names.get(code, code) for code in codes))
+
+
+def _close_blocks(
+    pending: _PendingBlocks, indent: str, end: int, code_rows: list[int], names: dict[str, str]
+) -> Iterator[_Suppression]:
+    for key in tuple(pending):
+        prefix, codes = key
+        if len(prefix) >= len(indent):
+            for start in pending.pop(key):
+                yield _block_suppression(start, end, codes, code_rows, names)
+
+
+def _block_suppressions(
+    tokens: list[tokenize.TokenInfo], code_rows: list[int], names: dict[str, str]
+) -> Iterator[_Suppression]:
+    transitions = {tokenize.INDENT, tokenize.DEDENT}
+    significant = [index for index, token in enumerate(tokens) if token.type not in {tokenize.COMMENT, tokenize.NL}]
+    indents = [""]
+    pending: _PendingBlocks = {}
+    for index, token in enumerate(tokens):
+        line, column = token.start
+        if token.type == tokenize.INDENT:
+            indents.append(token.string)
+        elif token.type in {tokenize.DEDENT, tokenize.ENDMARKER}:
+            yield from _close_blocks(pending, indents.pop(), line, code_rows, names)
+        elif token.type == tokenize.COMMENT:
+            if not (match := _RUFF.match(token.string)) or match["action"] not in {"disable", "enable"}:
+                continue
+            indent = token.line[:column]
+            if indent.strip() or not (codes := _ruff_codes(match)):
+                continue
+            following = tokens[significant[bisect_right(significant, index)]].type
+            if indent != indents[-1] and following not in transitions:
+                continue
+            key = (indent, codes)
+            if match["action"] == "disable":
+                pending.setdefault(key, deque()).append(line)
+            elif starts := pending.get(key):
+                yield _block_suppression(starts.popleft(), line, codes, code_rows, names)
+
+
+def _python_source(raw: bytes, names: dict[str, str]) -> _PythonSource:
     encoding, _ = tokenize.detect_encoding(BytesIO(raw).readline)
     with TextIOWrapper(BytesIO(raw), encoding=encoding) as source:
         text = source.read()
@@ -203,149 +238,210 @@ def _python_source(raw: bytes, names: dict[str, str]) -> PythonSource:
             line, column = token.start
             lines[line - 1] = lines[line - 1][:column].rstrip()
             suppressions.extend(_comment_suppressions(token, code_rows, statements, names))
-    return PythonSource(lines, suppressions)
+    suppressions.extend(_block_suppressions(tokens, code_rows, names))
+    single_statement_rows = frozenset(row for row, statement in statements.items() if len(statement) == 1)
+    return _PythonSource(lines, single_statement_rows, suppressions)
 
 
-def _notebook_source(raw: bytes) -> bytes:
-    if not raw:
-        return b""
-    notebook = _table(json.loads(raw))
-    metadata = _table(notebook.get("metadata"))
-    language_info = _table(metadata.get("language_info"))
-    language = language_info.get("name", _table(metadata.get("kernelspec")).get("language", "python"))
-    if language != "python":
-        return b""
-    cells = notebook.get("cells")
-    if not isinstance(cells, list):
-        raise TypeError("Jupyter notebooks must contain a list of cells")
-    sources = []
-    for raw_cell in cells:
-        cell = _table(raw_cell)
-        vscode = _table(_table(cell.get("metadata")).get("vscode"))
-        if cell.get("cell_type") != "code" or vscode.get("languageId", "python") != "python":
-            continue
-        source = cell.get("source")
-        if isinstance(source, list) and all(isinstance(line, str) for line in source):
-            source = "".join(source)
-        if not isinstance(source, str):
-            raise TypeError("Jupyter code cells must contain source text")
-        if any(
-            token[0] not in _PYTHON_MAGICS
-            for line in source.splitlines()
-            if (token := line.split(maxsplit=1)) and token[0].startswith("%%")
-        ):
-            continue
-        sources.append(source + "\n")
-    return "".join(sources).encode()
+def _row_key(line: str, *, complete_statement: bool) -> _RowKey:
+    if complete_statement:
+        statement = line.lstrip()
+        try:
+            syntax = ast.parse(statement)
+        except SyntaxError:
+            return line
+        return line[: len(line) - len(statement)], ast.dump(syntax)
+    return line
 
 
-def _row_alignment(base: list[str], head: list[str]) -> dict[int, int]:
-    return {
+def _unique_rows(source: _PythonSource) -> dict[_RowKey, int]:
+    keys = [
+        _row_key(line, complete_statement=row in source.single_statement_rows)
+        for row, line in enumerate(source.lines, 1)
+    ]
+    counts = Counter(keys)
+    return {key: row for row, key in enumerate(keys, 1) if counts[key] == 1}
+
+
+def _row_alignment(base: _PythonSource, head: _PythonSource) -> dict[int, int]:
+    alignment = {
         head_start + offset + 1: base_start + offset + 1
-        for base_start, head_start, size in SequenceMatcher(None, base, head, autojunk=False).get_matching_blocks()
+        for base_start, head_start, size in SequenceMatcher(
+            None, base.lines, head.lines, autojunk=False
+        ).get_matching_blocks()
         for offset in range(size)
     }
+    used_base_rows = set(alignment.values())
+    unique_base_rows = _unique_rows(base)
+    alignment.update(
+        (head_row, base_row)
+        for key, head_row in _unique_rows(head).items()
+        if head_row not in alignment and (base_row := unique_base_rows.get(key)) and base_row not in used_base_rows
+    )
+    return alignment
 
 
-def _new_selectors(selectors: frozenset[str], baseline: frozenset[str]) -> frozenset[str]:
-    return frozenset() if _BLANKET in baseline else selectors - baseline
+def _covered(selector: str, scope: _Scope, rows: set[int | None], prior: list[_Suppression]) -> bool:
+    coverage: set[int] = set()
+    for previous in prior:
+        if selector not in previous.selectors and _BLANKET not in previous.selectors:
+            continue
+        if previous.scope == "file":
+            return True
+        if scope != "file" and (scope == "line" or previous.scope == "block"):
+            coverage.update(previous.rows)
+    return rows <= coverage
 
 
-def _source_violations(base: PythonSource, head: PythonSource) -> list[tuple[int, str]]:
+def _source_violations(base: _PythonSource, head: _PythonSource) -> list[tuple[int, str]]:
     if not head.suppressions:
         return []
-    alignment = _row_alignment(base.lines, head.lines)
-    prior = [item for item in base.suppressions if item.scope != "block"]
+    alignment = _row_alignment(base, head)
     violations = []
     for item in head.suppressions:
         base_rows = {alignment.get(row) for row in item.rows}
-        allowed = frozenset(
-            selector
-            for previous in prior
-            if previous.scope == item.scope and (item.scope == "file" or base_rows <= previous.rows)
-            for selector in previous.selectors
-        )
-        if added := _new_selectors(item.selectors, allowed):
+        added = {
+            selector for selector in item.selectors if not _covered(selector, item.scope, base_rows, base.suppressions)
+        }
+        if added:
             detail = "all rules" if _BLANKET in added else ", ".join(sorted(added))
             violations.append((item.line, f"new or widened Ruff suppression ({detail})"))
     return violations
 
 
-def _table(value: object) -> dict[str, object]:
-    return value if isinstance(value, dict) else {}
+class _SelectorKind(IntEnum):
+    ALL = auto()
+    CATEGORY = auto()
+    PREFIX = auto()
+    RULE = auto()
 
 
-def _selectors(value: object) -> frozenset[str]:
-    if not isinstance(value, list) or not all(isinstance(selector, str) for selector in value):
-        raise ValueError("Ruff ignore settings must contain a list of rule selectors")
-    return frozenset(value)
+@dataclass(frozen=True)
+class _ConfigSuppressions:
+    global_rules: frozenset[str]
+    per_file: dict[str, frozenset[str]]
 
 
-def _config_suppressions(raw: bytes, path: PurePosixPath) -> dict[str, frozenset[str]]:
-    config = tomllib.loads(raw.decode())
-    if path.name == "pyproject.toml":
-        config = _table(_table(config.get("tool")).get("ruff"))
-    settings = config | _table(config.get("lint"))
-    suppressions = {}
-    for key in ("ignore", "extend-ignore"):
-        if key in settings:
-            suppressions[key] = _selectors(settings[key])
-    for key in ("per-file-ignores", "extend-per-file-ignores"):
-        for pattern, value in _table(settings.get(key)).items():
-            suppressions[f"{key}.{pattern}"] = _selectors(value)
-    return suppressions
+def _selector_priority(selector: str, rule: RuffRule) -> tuple[_SelectorKind, int] | None:
+    if selector == "ALL":
+        return _SelectorKind.ALL, 0
+    if selector in {rule.name, rule.code}:
+        return _SelectorKind.RULE, 0
+    if selector == rule.category:
+        return _SelectorKind.CATEGORY, 0
+    if rule.code is not None and (prefix := _RULE_CODE.fullmatch(selector)):
+        code = _RULE_CODE.fullmatch(rule.code)
+        if code and prefix[1] == code[1] and code[2].startswith(prefix[2]):
+            return _SelectorKind.PREFIX, len(prefix[2])
+    return None
 
 
-def _config_violations(base: dict[str, frozenset[str]], head: dict[str, frozenset[str]]) -> list[tuple[int, str]]:
-    violations = []
-    for location, selectors in head.items():
-        old = base.get(location, frozenset())
-        added = sorted(
-            selector
-            for selector in selectors - old
-            if "ALL" not in old
-            and not any(_RULE_PREFIX.fullmatch(prefix) and selector.startswith(prefix) for prefix in old)
+def _selector_priorities(selectors: list[str], catalog: list[RuffRule]) -> dict[str, tuple[_SelectorKind, int]]:
+    priorities: dict[str, tuple[_SelectorKind, int]] = {}
+    for selector in selectors:
+        matches = {
+            rule.code or rule.name: priority
+            for rule in catalog
+            if (priority := _selector_priority(selector, rule)) is not None
+        }
+        for key, priority in (matches or {selector: (_SelectorKind.RULE, 0)}).items():
+            priorities[key] = max(priority, priorities.get(key, priority))
+    return priorities
+
+
+def _config_suppressions(settings: RuffSettings, catalog: list[RuffRule]) -> _ConfigSuppressions:
+    enabled = _selector_priorities([*(settings.select or []), *settings.extend_select], catalog)
+    ignored = _selector_priorities(settings.ignore + settings.extend_ignore, catalog)
+    global_rules = frozenset(rule for rule, priority in ignored.items() if enabled.get(rule, priority) <= priority)
+    per_file = {
+        pattern: frozenset(
+            _selector_priorities(
+                settings.per_file_ignores.get(pattern, []) + settings.extend_per_file_ignores.get(pattern, []), catalog
+            )
         )
-        if added:
-            violations.append((1, f"new or widened Ruff suppression in {location} ({', '.join(added)})"))
+        for pattern in settings.per_file_ignores.keys() | settings.extend_per_file_ignores.keys()
+    }
+    return _ConfigSuppressions(global_rules, per_file)
+
+
+def _covers_file_pattern(before: str, after: str) -> bool:
+    if before == after:
+        return True
+    if "/" in before or before.startswith("!") or any(char in before for char in "[]{}\\"):
+        return False
+    return not any(char in after for char in "*?[]{}!\\") and fnmatchcase(PurePosixPath(after).name, before)
+
+
+def _config_violations(base: _ConfigSuppressions, head: _ConfigSuppressions) -> list[tuple[int, str]]:
+    violations = []
+    if added := head.global_rules - base.global_rules:
+        violations.append((1, f"new or widened Ruff suppression in ignore ({', '.join(sorted(added))})"))
+    for pattern, selectors in sorted(head.per_file.items()):
+        allowed = base.global_rules.union(
+            *(rules for previous, rules in base.per_file.items() if _covers_file_pattern(previous, pattern))
+        )
+        if added := selectors - allowed:
+            violations.append((
+                1,
+                f"new or widened Ruff suppression in per-file-ignores.{pattern} ({', '.join(sorted(added))})",
+            ))
     return violations
 
 
+def _source_blob(revision: str, path: PurePosixPath, names: dict[str, str]) -> _PythonSource:
+    raw = _blob(revision, path)
+    try:
+        if path.suffix == ".ipynb":
+            raw = parse_notebook_source(raw)
+        return _python_source(raw, names)
+    except (SyntaxError, ValueError, tokenize.TokenError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+
+
+def _config_blob(revision: str, path: PurePosixPath, catalog: list[RuffRule]) -> _ConfigSuppressions:
+    raw = _blob(revision, path)
+    try:
+        settings = parse_ruff_config(raw, pyproject=path.name == "pyproject.toml")
+    except ValueError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    return _config_suppressions(settings, catalog)
+
+
 def _violations(base: str, head: str) -> Iterator[tuple[PurePosixPath, int, str]]:
-    names: dict[str, str] | None = None
+    catalog: list[RuffRule] | None = None
+    names: dict[str, str] = {}
     for old_path, path in _changed_files(base, head):
-        if path.suffix in _PYTHON_SUFFIXES or path.suffix == ".ipynb":
-            if names is None:
-                names = _rule_names()
-            old = _blob(base, old_path) if old_path and old_path.suffix in _PYTHON_SUFFIXES | {".ipynb"} else b""
-            new = _blob(head, path)
-            if old_path and old_path.suffix == ".ipynb":
-                old = _notebook_source(old)
-            if path.suffix == ".ipynb":
-                new = _notebook_source(new)
-            findings = _source_violations(_python_source(old, names), _python_source(new, names))
-        elif path.name in _CONFIG_NAMES:
-            old = (
-                _config_suppressions(_blob(base, old_path), old_path)
-                if old_path and old_path.name in _CONFIG_NAMES and old_path.parent == path.parent
-                else {}
-            )
-            findings = _config_violations(old, _config_suppressions(_blob(head, path), path))
-        else:
+        if path.suffix not in _SOURCE_SUFFIXES and path.name not in _CONFIG_NAMES:
             continue
+        if catalog is None:
+            catalog = _rule_catalog()
+            names = {rule.name: rule.code for rule in catalog if rule.code is not None}
+        if path.suffix in _SOURCE_SUFFIXES:
+            old_source = (
+                _source_blob(base, old_path, names)
+                if old_path and old_path.suffix in _SOURCE_SUFFIXES
+                else _python_source(b"", names)
+            )
+            findings = _source_violations(old_source, _source_blob(head, path, names))
+        else:
+            old_config = (
+                _config_blob(base, old_path, catalog)
+                if old_path and old_path.name in _CONFIG_NAMES and old_path.parent == path.parent
+                else _ConfigSuppressions(frozenset(), {})
+            )
+            findings = _config_violations(old_config, _config_blob(head, path, catalog))
         for line, message in findings:
             yield path, line, message
 
 
-def main() -> int:
-    """Run the suppression gate against two committed revisions."""
+def _main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base", help="Base commit whose existing suppressions are permitted")
     parser.add_argument("head", nargs="?", default="HEAD", help="Commit to check, default HEAD")
     args = parser.parse_args()
     try:
         violations = list(_violations(_revision(args.base), _revision(args.head)))
-    except (OSError, SyntaxError, TypeError, ValueError, subprocess.CalledProcessError, tokenize.TokenError) as exc:
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"Could not check lint suppressions: {exc}", file=sys.stderr)
         return 2
     for path, line, message in violations:
@@ -356,4 +452,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_main())

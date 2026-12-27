@@ -1,5 +1,3 @@
-"""Exercise the suppression policy CLI on real Git revisions."""
-
 from __future__ import annotations
 
 import json
@@ -8,6 +6,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
+
+from skilllint.boundary.ruff_suppression_ingest import parse_ruff_catalog
 
 CHECKER = Path(__file__).resolve().parents[1] / "scripts" / "check_lint_suppressions.py"
 
@@ -58,6 +59,19 @@ def _check(repo: Path, base: str) -> subprocess.CompletedProcess[str]:
             "# ruff: ignore[unused-import]\nfrom os import (\n    path,\n    name,\n)\n",
             1,
         ),
+        (
+            "# ruff: disable[unused-import]\nimport os\n# ruff: enable[unused-import]\nimport sys\n",
+            "# ruff: disable[unused-import]\nimport os\nimport sys\n# ruff: enable[unused-import]\n",
+            1,
+        ),
+        (
+            (
+                "def check():\n    # ruff: disable[unused-import]\n    import os\n    # ruff: enable[unused-import]\n"
+                "    import sys\n"
+            ),
+            "def check():\n    # ruff: disable[unused-import]\n    import os\n    import sys\n",
+            2,
+        ),
     ],
     ids=[
         "new-noqa",
@@ -76,6 +90,8 @@ def _check(repo: Path, base: str) -> subprocess.CompletedProcess[str]:
         "activated-malformed-code",
         "activated-malformed-list",
         "widened-to-multiline-statement",
+        "moved-block-end",
+        "removed-nested-block-end",
     ],
 )
 def test_rejects_new_or_widened_directive(repository: Path, before: str, after: str, line: int) -> None:
@@ -100,8 +116,31 @@ def test_rejects_new_or_widened_directive(repository: Path, before: str, after: 
         ("import os  # noqa: F401\n", "import os\n"),
         ("value = 'plain'\n", "value = '# noqa: F401 or # ruff: ignore[unused-import]'\n"),
         ("# ruff: noqa: F401\nimport os\n", "# Header\n# ruff: noqa: F401\nimport os\nimport sys\n"),
+        (
+            "# ruff: disable[unused-import]\nimport os\n# ruff: enable[unused-import]\nvalue = 1\n",
+            "# ruff: disable[unused-import]\nimport os\n# ruff: enable[unused-import]\nvalue = 2\n",
+        ),
+        (
+            "def check():\n    # ruff: disable[unused-import]\n    import os\n\nvalue = 1\n",
+            "def check():\n    # ruff: disable[unused-import]\n    import os\n\nvalue = 2\n",
+        ),
+        ("# ruff: noqa: F401\nimport os\nimport sys\n", "import os  # noqa: F401\nimport sys\n"),
+        ("from os import path  # noqa: F401\n", "from os import (path)  # noqa: F401\n"),
+        ("import sys\nimport os  # noqa: F401\n", "import os  # noqa: F401\nimport sys\n"),
     ],
-    ids=["line-shift", "narrowing", "equivalent-spelling", "removal", "python-string", "legacy-file-directive"],
+    ids=[
+        "line-shift",
+        "narrowing",
+        "equivalent-spelling",
+        "removal",
+        "python-string",
+        "legacy-file-directive",
+        "unchanged-block",
+        "unchanged-block-to-dedent",
+        "file-to-line-narrowing",
+        "parenthesized-import",
+        "reordered-import",
+    ],
 )
 def test_accepts_existing_or_narrowed_suppression(repository: Path, before: str, after: str) -> None:
     source = repository / "example.py"
@@ -143,8 +182,22 @@ def test_accepts_rename_but_rejects_copy_with_same_suppression(repository: Path)
             '[tool.ruff.lint.per-file-ignores]\n"*.py" = ["F401"]\n',
         ),
         ('[tool.ruff]\nignore = ["F401"]\n[tool.ruff.lint]\nignore = []\n', '[tool.ruff]\nignore = ["F401"]\n'),
+        (
+            '[tool.ruff.lint]\nselect = ["E", "EM"]\nignore = ["E"]\n',
+            '[tool.ruff.lint]\nselect = ["E", "EM"]\nignore = ["E", "EM101"]\n',
+        ),
+        (
+            '[tool.ruff.lint]\nselect = ["F401"]\nignore = ["F"]\n',
+            '[tool.ruff.lint]\nselect = ["F401"]\nignore = ["F", "F401"]\n',
+        ),
     ],
-    ids=["additional-global-rule", "wider-path-pattern", "activated-top-level-ignore"],
+    ids=[
+        "additional-global-rule",
+        "wider-path-pattern",
+        "activated-top-level-ignore",
+        "different-rule-family",
+        "more-specific-ignore",
+    ],
 )
 def test_rejects_widened_ruff_configuration(repository: Path, before: str, after: str) -> None:
     config = repository / "pyproject.toml"
@@ -159,12 +212,35 @@ def test_rejects_widened_ruff_configuration(repository: Path, before: str, after
     assert "pyproject.toml" in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize("original_selector", ["F", "ALL"])
-def test_accepts_narrowing_ruff_configuration(repository: Path, original_selector: str) -> None:
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ('[lint]\nignore = ["F"]\n', '[lint]\nignore = ["F401"]\n'),
+        ('[lint]\nignore = ["ALL"]\n', '[lint]\nignore = ["F401"]\n'),
+        ('[lint]\nextend-ignore = ["F401"]\n', '[lint]\nignore = ["F401"]\n'),
+        ('[lint]\nignore = ["F401"]\n', '[lint]\nignore = ["unused-import"]\n'),
+        (
+            '[lint.per-file-ignores]\n"example.py" = ["F401"]\n',
+            '[lint.extend-per-file-ignores]\n"example.py" = ["F401"]\n',
+        ),
+        ('[lint.per-file-ignores]\n"*.py" = ["F401"]\n', '[lint.per-file-ignores]\n"example.py" = ["F401"]\n'),
+        ('[lint]\nignore = ["F401"]\n', '[lint.per-file-ignores]\n"example.py" = ["F401"]\n'),
+    ],
+    ids=[
+        "prefix",
+        "all-rules",
+        "global-alias",
+        "rule-name",
+        "per-file-alias",
+        "narrower-pattern",
+        "global-to-per-file",
+    ],
+)
+def test_accepts_equivalent_or_narrower_ruff_configuration(repository: Path, before: str, after: str) -> None:
     config = repository / ".ruff.toml"
-    config.write_text(f'[lint]\nignore = ["{original_selector}"]\n', encoding="utf-8")
+    config.write_text(before, encoding="utf-8")
     base = _commit(repository, "Baseline")
-    config.write_text('[lint]\nignore = ["F401"]\n', encoding="utf-8")
+    config.write_text(after, encoding="utf-8")
     _commit(repository, "Narrow configuration suppression")
 
     result = _check(repository, base)
@@ -197,3 +273,41 @@ def test_checks_python_notebook_code_but_allows_markdown_examples(repository: Pa
     blocked = _check(repository, examples)
     assert blocked.returncode == 1, blocked.stdout + blocked.stderr
     assert "example.ipynb" in blocked.stdout + blocked.stderr
+
+
+@pytest.mark.parametrize(
+    ("path", "before", "after", "field"),
+    [
+        ("example.ipynb", '{"cells": [], "metadata": {}}', '{"cells": [42], "metadata": {}}', "cells.0"),
+        (
+            "example.ipynb",
+            '{"cells": [], "metadata": {}}',
+            '{"cells": [], "metadata": {"language_info": []}}',
+            "metadata.language_info",
+        ),
+        ("ruff.toml", "[lint]\nignore = []\n", "[lint]\nper-file-ignores = 42\n", "per-file-ignores"),
+    ],
+    ids=["notebook-cell", "notebook-metadata", "ruff-per-file-table"],
+)
+def test_reports_invalid_external_input(repository: Path, path: str, before: str, after: str, field: str) -> None:
+    config = repository / path
+    config.write_text(before, encoding="utf-8")
+    base = _commit(repository, "Baseline")
+    config.write_text(after, encoding="utf-8")
+    _commit(repository, "Malformed input")
+
+    result = _check(repository, base)
+
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert path in result.stderr
+    assert field in result.stderr
+
+
+def test_ruff_catalog_rejects_an_invalid_code_and_accepts_a_symbolic_only_rule() -> None:
+    with pytest.raises(ValidationError, match=r"0\.code"):
+        parse_ruff_catalog(b'[{"name":"unused-import","code":42}]')
+
+    catalog = parse_ruff_catalog(
+        b'[{"name":"unused-import","code":"F401"},{"name":"pytest-fixture-autouse","code":null}]'
+    )
+    assert [(rule.name, rule.code) for rule in catalog] == [("unused-import", "F401"), ("pytest-fixture-autouse", None)]
