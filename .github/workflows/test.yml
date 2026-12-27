@@ -81,6 +81,9 @@ jobs:
         run: uv run --locked ruff check --no-fix --output-format=github
         continue-on-error: false
 
+      - name: Check tracked files stayed unchanged
+        run: git diff --exit-code HEAD --
+
   typecheck-ty:
     name: Type Checking (ty)
     runs-on: ubuntu-latest
@@ -123,6 +126,9 @@ jobs:
       - name: Run fast test profile
         run: uv run --locked python scripts/run_fast_tests.py
 
+      - name: Test coverage summary script
+        run: node --test scripts/post_coverage_summary.test.mjs
+
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -153,6 +159,9 @@ jobs:
 
       - name: Assert rules completeness
         run: uv run --locked python scripts/assert_rules_completeness.py
+
+      - name: Check tracked files stayed unchanged
+        run: git diff --exit-code HEAD --
 
       - name: Upload coverage XML
         uses: actions/upload-artifact@v7.0.2

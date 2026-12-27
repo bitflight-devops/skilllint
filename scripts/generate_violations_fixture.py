@@ -1,11 +1,11 @@
-"""Generate a benchmark fixture zip containing skill files with fixable frontmatter violations.
+"""Generate a benchmark fixture zip with fixable skill and agent frontmatter.
 
 Creates ``tests/fixtures/benchmark-plugin-violations.zip`` (or a custom path via
-``--output``) with 200 skills that exercise the linter's auto-fixable rules:
+``--output``) with 200 documents that exercise the CLI's auto-fixable rules:
 
-- FM004: multiline YAML indicator in description (``>-`` / ``|-``)
-- FM007: ``allowed-tools:`` as a YAML list instead of a CSV string
-- FM009: unquoted colon in description value
+- FM004: agent description using a multiline YAML indicator
+- FM007: agent ``tools:`` written as a YAML list
+- FM009: skill description containing an unquoted colon
 
 Usage::
 
@@ -30,12 +30,12 @@ from typing import Final
 DEFAULT_OUTPUT: Final[Path] = Path("tests/fixtures/benchmark-plugin-violations.zip")
 DEFAULT_COUNT: Final[int] = 200
 
-SKILL_BODY: Final[str] = """\
+CAPABILITY_BODY: Final[str] = """\
 # {title}
 
 ## Overview
 
-This skill demonstrates violation pattern **{violation}** for benchmark testing.
+This document demonstrates violation pattern **{violation}** for benchmark testing.
 It contains realistic markdown body content so that the linter processes a
 representative file size when scanning the plugin.
 
@@ -102,36 +102,30 @@ def _fm004_frontmatter(n: int) -> str:
     """Return frontmatter with a multiline YAML indicator in description (FM004).
 
     Args:
-        n: Skill number (1-based).
+        n: Document number (1-based).
 
     Returns:
         YAML frontmatter string without surrounding ``---`` delimiters.
     """
     return f"""\
-name: violations--{n}
+name: violations-{n}
 description: >-
-  A multiline description for skill {n}
-version: 1.0.0
-triggers:
-  - when working on violations skill {n}"""
+  Use when exercising the multiline description fixer for benchmark case {n}."""
 
 
 def _fm007_frontmatter(n: int) -> str:
-    """Return frontmatter with ``allowed-tools:`` as a YAML list instead of CSV (FM007).
+    """Return agent frontmatter with ``tools:`` as a YAML list instead of CSV.
 
     Args:
-        n: Skill number (1-based).
+        n: Document number (1-based).
 
     Returns:
         YAML frontmatter string without surrounding ``---`` delimiters.
     """
     return f"""\
-name: violations--{n}
-description: Benchmark violation skill number {n} for FM007 testing
-version: 1.0.0
-triggers:
-  - when working on violations skill {n}
-allowed-tools:
+name: violations-{n}
+description: Use when exercising the agent tool list fixer for benchmark case {n}.
+tools:
   - Read
   - Write
   - Edit"""
@@ -141,17 +135,14 @@ def _fm009_frontmatter(n: int) -> str:
     """Return frontmatter with an unquoted colon in the description value (FM009).
 
     Args:
-        n: Skill number (1-based).
+        n: Document number (1-based).
 
     Returns:
         YAML frontmatter string without surrounding ``---`` delimiters.
     """
     return f"""\
-name: violations--{n}
-description: Skill purpose: handle task {n}
-version: 1.0.0
-triggers:
-  - when working on violations skill {n}"""
+name: violations-{n}
+description: Use when exercising benchmark case {n}: quote this description."""
 
 
 _FRONTMATTER_BUILDERS = {
@@ -166,19 +157,27 @@ _FRONTMATTER_BUILDERS = {
 # ---------------------------------------------------------------------------
 
 
-def build_skill_md(n: int, violation: ViolationType) -> str:
-    """Assemble a complete ``SKILL.md`` file for the given skill number and violation.
+def fixture_path(n: int, violation: ViolationType) -> str:
+    """Return a portable archive path for an input the CLI can repair."""
+    if violation is ViolationType.FM009:
+        return f"skills/violations-{n}/SKILL.md"
+    # The CLI preserves accepted block scalars and list metadata in Claude skills.
+    return f"agents/violations-{n}.md"
+
+
+def build_capability_md(n: int, violation: ViolationType) -> str:
+    """Assemble Markdown with one intended fixable violation.
 
     Args:
-        n: Skill number (1-based).
+        n: Document number (1-based).
         violation: The violation type to inject into the frontmatter.
 
     Returns:
         Full file content including YAML frontmatter and markdown body.
     """
     frontmatter = _FRONTMATTER_BUILDERS[violation](n)
-    title = f"Violations Skill {n}"
-    body = SKILL_BODY.format(title=title, violation=violation.value)
+    title = f"Benchmark Violation {n}"
+    body = CAPABILITY_BODY.format(title=title, violation=violation.value)
     return f"---\n{frontmatter}\n---\n\n{body}"
 
 
@@ -188,12 +187,12 @@ def build_skill_md(n: int, violation: ViolationType) -> str:
 
 
 def build_plugin_json(count: int) -> str:
-    """Build the ``plugin.json`` content listing all generated skills.
+    """Build the ``plugin.json`` content describing the generated inputs.
 
     The schema matches the existing benchmark fixture exactly.
 
     Args:
-        count: Total number of skills in the plugin.
+        count: Total number of documents in the plugin.
 
     Returns:
         JSON string for the ``plugin.json`` file.
@@ -201,7 +200,7 @@ def build_plugin_json(count: int) -> str:
     data = {
         "name": "benchmark-violations-plugin",
         "version": "1.0.0",
-        "description": f"Synthetic plugin with {count} skills containing fixable frontmatter violations for benchmarking skilllint auto-fix performance",
+        "description": f"Synthetic plugin with {count} skills and agents containing fixable frontmatter violations for benchmarking skilllint auto-fix performance",
     }
     return json.dumps(data, indent=2)
 
@@ -216,11 +215,11 @@ class ViolationSummary:
     """Summary of injected violations produced during zip generation.
 
     Attributes:
-        total_skills: Total number of skills written.
+        total_files: Total number of documents written.
         counts: Per-violation count mapping.
     """
 
-    total_skills: int = 0
+    total_files: int = 0
     counts: dict[ViolationType, int] = field(default_factory=dict)
 
     def record(self, violation: ViolationType) -> None:
@@ -229,7 +228,7 @@ class ViolationSummary:
         Args:
             violation: The violation type that was injected.
         """
-        self.total_skills += 1
+        self.total_files += 1
         self.counts[violation] = self.counts.get(violation, 0) + 1
 
 
@@ -238,7 +237,7 @@ def generate_zip(output: Path, count: int) -> ViolationSummary:
 
     Args:
         output: Destination path for the zip file.
-        count: Number of skills to generate.
+        count: Number of documents to generate.
 
     Returns:
         Summary of injected violations.
@@ -246,13 +245,13 @@ def generate_zip(output: Path, count: int) -> ViolationSummary:
     output.parent.mkdir(parents=True, exist_ok=True)
     summary = ViolationSummary()
 
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("plugin.json", build_plugin_json(count))
+    with zipfile.ZipFile(output, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("plugin.json"), build_plugin_json(count), compress_type=zipfile.ZIP_DEFLATED)
 
         for n in range(1, count + 1):
             violation = VIOLATION_CYCLE[(n - 1) % len(VIOLATION_CYCLE)]
-            skill_content = build_skill_md(n, violation)
-            zf.writestr(f"skills/violations--{n}/SKILL.md", skill_content)
+            content = build_capability_md(n, violation)
+            zf.writestr(zipfile.ZipInfo(fixture_path(n, violation)), content, compress_type=zipfile.ZIP_DEFLATED)
             summary.record(violation)
 
     return summary
@@ -276,7 +275,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output", type=Path, default=DEFAULT_OUTPUT, help="Destination path for the generated zip file."
     )
-    parser.add_argument("--count", type=int, default=DEFAULT_COUNT, help="Number of skills to generate.")
+    parser.add_argument("--count", type=int, default=DEFAULT_COUNT, help="Number of documents to generate.")
     return parser.parse_args()
 
 
@@ -286,15 +285,15 @@ def main() -> None:
     output: Path = args.output
     count: int = args.count
 
-    print(f"Generating {count} skills -> {output}")
+    print(f"Generating {count} documents -> {output}")
     summary = generate_zip(output, count)
 
     print(f"\nDone. Wrote {output} ({output.stat().st_size:,} bytes)")
-    print(f"Total skills: {summary.total_skills}")
+    print(f"Total files: {summary.total_files}")
     print("\nViolation breakdown:")
     for violation_type in VIOLATION_CYCLE:
         n = summary.counts.get(violation_type, 0)
-        print(f"  {violation_type.value:<12} {n:>4} skills")
+        print(f"  {violation_type.value:<12} {n:>4} files")
 
 
 if __name__ == "__main__":

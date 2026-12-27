@@ -16,7 +16,8 @@ from skilllint.rule_registry import rule_reference
 @pytest.mark.parametrize("code", list(ErrorCode), ids=str)
 def test_generate_docs_url_matches_rule_reference_for_every_error_code(code: ErrorCode) -> None:
     """generate_docs_url delegates to rule_reference for every ErrorCode member."""
-    assert generate_docs_url(code) == rule_reference(code.value)
+    expected = f"skilllint rule {code.value}"
+    assert generate_docs_url(code) == rule_reference(code.value) == expected
 
 
 def test_generate_docs_url_accepts_bare_code_strings() -> None:

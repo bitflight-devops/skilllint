@@ -59,11 +59,7 @@ def _run_once(plugin_dir: Path, skilllint_exe: str, fix: bool = False) -> float:
     cmd.append(str(plugin_dir))
 
     start = time.perf_counter()
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=30)
-    except subprocess.TimeoutExpired as exc:
-        print(f"skilllint timed out after 30 s. cmd: {cmd!r}", file=sys.stderr)
-        raise subprocess.CalledProcessError(1, "skilllint") from exc
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
     elapsed = time.perf_counter() - start
     # skilllint exits 0 (clean) or 1 (lint errors found) — both are valid.
     # Any other exit code is an unexpected failure.

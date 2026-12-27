@@ -164,7 +164,7 @@ global copy goes stale and shadows the source you're editing.
 - Scripts live in `scripts/` — `bench_io.py` (subprocess/I/O) and `bench_cpu.py` (in-process)
 - Fixtures in `tests/fixtures/`:
   - `benchmark-plugin-1000-skills.zip` — clean, no violations (no-op scan)
-  - `benchmark-plugin-violations.zip` — 200 skills with fixable FM004/FM007/FM009 violations
+  - `benchmark-plugin-violations.zip` — 200 skills and agents with fixable FM004/FM007/FM009 violations
 - `skilllint check --fix` operates **in-place**, so fix benchmarks must copy the fixture to a temp dir before each timed run
 
 ## Vendor documentation cache (`skilllint docs`)
@@ -209,6 +209,7 @@ uv run --script scripts/fetch_doc_source.py latest PAGE_NAME
 
 - Cached pages: `.claude/vendor/sources/{page-name}-{YYYY-MM-DD-HHMM}-{source-hash}.md`
 - Sidecar metadata: `.claude/vendor/sources/{page-name}-{YYYY-MM-DD-HHMM}-{source-hash}.meta.json`
+- Additional captures of the same source in the same minute add `-{revision}` before either extension.
 - The full normalized source URL hash separates sources; legacy path-only filenames are reused only with matching validated sidecar provenance.
 - Page names are display labels derived from the URL path (e.g. `https://docs.anthropic.com/en/docs/claude-code/settings.md` → `claude-code--settings`)
 

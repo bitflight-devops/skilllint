@@ -10,37 +10,64 @@ import subprocess
 import sys
 import tarfile
 import tomllib
+import unicodedata
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import urldefrag, urlparse
+from urllib.parse import unquote, urlsplit
 
+from marko import Markdown
 from readme_renderer.markdown import render
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git") or "git"
-EXPECTED = {
-    "AGENTS.md",
-    "CLAUDE.md",
-    "README.md",
-    "docs/TYPING_POLICY.md",
-    "docs/design-markdown-link-conventions.md",
-    "docs/design-rule-provenance-registry.md",
-    "docs/maintainer-extension-guide.md",
-    "docs/runtime-contracts/claude-code-agent-skills-2.1.251.md",
-    "docs/usage.md",
-    "docs/output-formats.md",
-    "docs/vendor-cache.md",
-    "docs/architecture.md",
-    "plugins/agentskills-skilllint/README.md",
-    "plugins/agentskills-skilllint/skills/skilllint/SKILL.md",
-}
-LINK = re.compile(r"!?(?:\[[^]]*\])\(([^)\s]+)(?:\s+[^)]*)?\)")
-FENCE = re.compile(r"^```.*?^```\s*$", re.MULTILINE | re.DOTALL)
+HEADING_TAGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+SOURCE_FRAGMENT = re.compile(r"L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?")
 
 
-def _tracked() -> set[str]:
-    result = subprocess.run([GIT, "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True)
-    return set(result.stdout.splitlines())
+class _RenderedMarkdown(HTMLParser):
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.links: list[str] = []
+        self.anchors: set[str] = set()
+        self._heading_ids: set[str] = set()
+        self._heading: list[str] | None = None
+        self.feed(Markdown(extensions=["gfm"]).convert(text))
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        target = attributes.get("href") if tag == "a" else attributes.get("src") if tag == "img" else None
+        if target is not None:
+            self.links.append(target)
+        identifier = attributes.get("id") or (attributes.get("name") if tag == "a" else None)
+        if identifier:
+            self.anchors.add(identifier)
+        if tag in HEADING_TAGS:
+            self._heading = []
+
+    def handle_data(self, data: str) -> None:
+        if self._heading is not None:
+            self._heading.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag not in HEADING_TAGS or self._heading is None:
+            return
+        label = "".join(self._heading).strip().lower().replace(" ", "-")
+        base = "".join(c for c in label if c in "-_" or c.isalnum() or unicodedata.category(c).startswith("M"))
+        identifier = base
+        suffix = 1
+        while identifier in self._heading_ids:
+            identifier = f"{base}-{suffix}"
+            suffix += 1
+        self._heading_ids.add(identifier)
+        self.anchors.add(identifier)
+        self._heading = None
+
+
+def _tracked(root: Path) -> set[str]:
+    result = subprocess.run([GIT, "ls-files", "-z"], cwd=root, check=True, capture_output=True, text=True)
+    return {path for path in result.stdout.split("\0") if path}
 
 
 def _narrative(tracked: set[str]) -> set[str]:
@@ -55,21 +82,27 @@ def _narrative(tracked: set[str]) -> set[str]:
 
 def _validate_links(path: str, text: str, root: Path) -> list[str]:
     errors: list[str] = []
-    for raw in LINK.findall(FENCE.sub("", text)):
-        if raw == "url" or any(token in raw for token in ("*", "[", "]", "{", "}")):
+    root = root.resolve()
+    source = (root / path).resolve()
+    anchors: dict[Path, set[str]] = {}
+    for raw in _RenderedMarkdown(text).links:
+        url = urlsplit(raw)
+        link, anchor = unquote(url.path), unquote(url.fragment)
+        if url.scheme or url.netloc or link == "url" or any(token in link for token in "*[]{}"):
             continue
-        if urlparse(raw).scheme in {"http", "https", "mailto"}:
-            continue
-        link, anchor = urldefrag(raw)
-        destination = (root / path).resolve() if not link else (root / path).parent.joinpath(link).resolve()
-        if not destination.is_file() or not destination.is_relative_to(root.resolve()):
+        base = root if link.startswith("/") else source.parent
+        destination = (base / link.lstrip("/")).resolve() if link else source
+        if not destination.is_relative_to(root) or not destination.exists():
             errors.append(f"{path}: missing link {raw}")
-        elif anchor:
-            headings = {
-                re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-")
-                for h in re.findall(r"^#{1,6} +(.+)$", destination.read_text(encoding="utf-8"), re.MULTILINE)
-            }
-            if anchor not in headings:
+        elif (
+            anchor
+            and not SOURCE_FRAGMENT.fullmatch(anchor)
+            and destination.is_file()
+            and destination.suffix.lower() in {".md", ".markdown"}
+        ):
+            if destination not in anchors:
+                anchors[destination] = _RenderedMarkdown(destination.read_text(encoding="utf-8")).anchors
+            if anchor not in anchors[destination]:
                 errors.append(f"{path}: missing anchor {raw}")
     return errors
 
@@ -77,29 +110,21 @@ def _validate_links(path: str, text: str, root: Path) -> list[str]:
 def validate_documentation_contract(root: Path = ROOT) -> list[str]:
     """Return violations in the maintained file inventory and local links."""
     errors: list[str] = []
-    tracked = (
-        _tracked()
-        if root == ROOT
-        else set(
-            subprocess.run([GIT, "ls-files"], cwd=root, check=True, capture_output=True, text=True).stdout.splitlines()
-        )
-    )
-    narrative = _narrative(tracked)
+    narrative = _narrative(_tracked(root))
     ownership_path = root / "docs/documentation-ownership.toml"
     try:
         owners = tomllib.loads(ownership_path.read_text(encoding="utf-8"))["owners"]
     except (OSError, KeyError, tomllib.TOMLDecodeError) as exc:
         return [f"cannot load ownership: {exc}"]
-    if narrative != EXPECTED:
+    owned = set(owners)
+    if narrative != owned:
         errors.append(
-            f"narrative inventory mismatch: extra={sorted(narrative - EXPECTED)} missing={sorted(EXPECTED - narrative)}"
+            f"documentation ownership mismatch: unowned={sorted(narrative - owned)} untracked={sorted(owned - narrative)}"
         )
-    if set(owners) != EXPECTED:
-        errors.append("ownership mapping must match the maintained document inventory")
     values = list(owners.values())
     if len(values) != len(set(values)):
         errors.append("ownership topics must be unique")
-    for path in EXPECTED:
+    for path in sorted(narrative):
         target = root / path
         if not target.is_file():
             errors.append(f"missing maintained document: {path}")
@@ -156,12 +181,12 @@ def main() -> int:
     errors = validate_documentation_contract()
     if args.external_json:
         links: list[dict[str, str]] = []
-        for path in EXPECTED:
+        for path in sorted(_narrative(_tracked(ROOT))):
             text = (ROOT / path).read_text(encoding="utf-8")
             links.extend(
                 {"url": raw, "source": path, "status": "unverified"}
-                for raw in LINK.findall(text)
-                if urlparse(raw).scheme in {"http", "https"}
+                for raw in _RenderedMarkdown(text).links
+                if urlsplit(raw).scheme in {"http", "https"}
             )
         args.external_json.write_text(json.dumps({"links": links}, indent=2) + "\n", encoding="utf-8")
     if args.artifacts or args.render_json:
