@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pytest_mock import MockerFixture
+    from typer.testing import CliRunner
 
 
 def test_plugin_validator_reexports_fixer_contract() -> None:
@@ -48,6 +49,22 @@ def _write_skill(directory: Path, frontmatter: str, body: str = "\n# Skill\n\nBo
 
 class TestFixGating:
     """--fix must gate each fixer on that path's own findings (#144)."""
+
+    def test_fix_preserves_frontmatter_exempt_file(self, tmp_path: Path, cli_runner: CliRunner) -> None:
+        """The same fixable name is repaired only in the capability file."""
+        agents = tmp_path / "agents"
+        agents.mkdir()
+        instructions = agents / "AGENTS.md"
+        agent = agents / "review.md"
+        original = b"---\nname: Bad_Name\ndescription: Use when testing frontmatter repairs in Markdown.\n---\nReview changes.\n"
+        for path in (instructions, agent):
+            path.write_bytes(original)
+
+        result = cli_runner.invoke(pv.app, ["check", str(instructions), str(agent), "--fix", "--no-color"])
+
+        assert result.exit_code == 0, result.output
+        assert instructions.read_bytes() == original
+        assert agent.read_bytes() == original.replace(b"Bad_Name", b"bad-name")
 
     def test_fix_does_not_invoke_fixer_when_its_rules_did_not_fire(self, tmp_path: Path, mocker: MockerFixture) -> None:
         """A file whose only finding is SK005 (non-fixable) must invoke no fixer.
