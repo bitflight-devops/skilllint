@@ -1101,6 +1101,25 @@ class TestSharedCheckoutRoot:
         # Assert
         assert result == dangling_dir
 
+    @pytest.mark.parametrize("cyclic_commondir", [True, False], ids=["commondir", "primary-gitdir"])
+    def test_cyclic_checkout_pointer_keeps_local_cache_root(self, tmp_path: Path, *, cyclic_commondir: bool) -> None:
+        """Malformed linked-worktree metadata leaves the cache rooted in the local checkout."""
+        worktree = tmp_path / "worktree"
+        worktree.mkdir()
+        gitdir = tmp_path / "worktree-gitdir"
+        gitdir.mkdir()
+        (worktree / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+
+        primary = tmp_path / "primary"
+        primary_gitdir = primary / "metadata"
+        primary_gitdir.mkdir(parents=True)
+        loop = tmp_path / "loop"
+        loop.symlink_to(loop, target_is_directory=True)
+        (gitdir / "commondir").write_text(str(loop if cyclic_commondir else primary_gitdir), encoding="utf-8")
+        (primary / ".git").write_text(f"gitdir: {loop}\n", encoding="utf-8")
+
+        assert _shared_checkout_root(worktree) == worktree
+
 
 # ---------------------------------------------------------------------------
 # Regression guard: PROJECT_ROOT must stay worktree-local
