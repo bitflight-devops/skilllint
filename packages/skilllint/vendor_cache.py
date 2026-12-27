@@ -203,7 +203,8 @@ _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
 _SLUG_STRIP_RE = re.compile(r"[^\w\s-]")
 _SLUG_COLLAPSE_RE = re.compile(r"[-\s]+")
 _CACHE_FILENAME_RE = re.compile(
-    r"(?P<page_name>.*)-(?P<timestamp>\d{4}-\d{2}-\d{2}-\d{4})(?:-(?P<source_key>[0-9a-f]{64}))?\.md"
+    r"(?P<page_name>.*)-(?P<timestamp>\d{4}-\d{2}-\d{2}-\d{4})"
+    r"(?:-(?P<source_key>[0-9a-f]{64})(?:-(?P<revision>[1-9]\d*))?)?\.md"
 )
 
 # Keep both files within a portable 255-byte filename component budget.
@@ -309,9 +310,10 @@ def find_latest(page_name: str, *, sources_dir: Path | None = None) -> Path | No
 
     Scans *sources_dir* (defaults to :data:`~skilllint.vendor_io.SOURCES_DIR`)
     for files matching ``{page_name}-*.md`` (excluding ``*.meta.json`` files).
-    Returns the path with the latest filename timestamp, preferring keyed files
-    over legacy files captured in the same minute, or ``None`` if no matches
-    exist. Shortened filename prefixes are resolved through source metadata.
+    Returns the path with the latest filename timestamp and revision, or
+    ``None`` if no matches exist. Keyed files sort after legacy files captured
+    in the same minute. Shortened filename prefixes are resolved through source
+    metadata.
 
     Args:
         page_name: Filesystem-safe page name, as returned by
@@ -323,12 +325,12 @@ def find_latest(page_name: str, *, sources_dir: Path | None = None) -> Path | No
         Path to the latest cached file, or None.
     """
     directory = sources_dir if sources_dir is not None else SOURCES_DIR
-    prefixes = {page_name, page_name[:_CACHE_SLUG_BUDGET]}
-    candidates = {path for prefix in prefixes for path in directory.glob(f"{prefix}-*.md")}
     matches: list[Path] = []
-    for path in candidates:
+    for path in directory.glob("*.md"):
         match = _CACHE_FILENAME_RE.fullmatch(path.name)
         if match is not None and match["source_key"] is not None:
+            if not page_name.startswith(match["page_name"]):
+                continue
             # A shortened prefix can equal another page's complete name.
             # Keyed files need the full label from provenance in both cases.
             sidecar = load_sidecar(path)
@@ -340,16 +342,16 @@ def find_latest(page_name: str, *, sources_dir: Path | None = None) -> Path | No
     return max(matches, key=_cache_order) if matches else None
 
 
-def _cache_order(path: Path) -> tuple[str, bool, str]:
+def _cache_order(path: Path) -> tuple[str, bool, int, str]:
     """Order legacy and keyed entries by capture time, preferring migration ties.
 
     Returns:
-        Timestamp, keyed-entry preference, and a deterministic filename tie-break.
+        Timestamp, keyed-entry preference, numeric revision, and filename tie-break.
     """
     match = _CACHE_FILENAME_RE.fullmatch(path.name)
     if match is None:
-        return path.stem, False, path.name
-    return match["timestamp"], match["source_key"] is not None, path.name
+        return path.stem, False, 0, path.name
+    return match["timestamp"], match["source_key"] is not None, int(match["revision"] or 0), path.name
 
 
 def _source_identity(url: str) -> str:
@@ -394,6 +396,31 @@ def _find_source_cache(url: str, source_key: str) -> tuple[Path, SidecarMetadata
     return None
 
 
+def _write_capture(url: str, source_key: str, content: str) -> Path:
+    """Save a new capture without replacing any same-minute history.
+
+    Returns:
+        The path of the newly persisted Markdown and metadata pair's content.
+    """
+    timestamp = datetime.now(UTC).strftime("%Y-%m-%d-%H%M")
+    label = derive_page_name(url)
+    stem = f"-{timestamp}-{source_key}"
+    revision = max((_cache_order(path)[2] for path in SOURCES_DIR.glob(f"*{stem}*.md")), default=-1) + 1
+    while True:
+        suffix = f"-{revision}" if revision else ""
+        path = SOURCES_DIR / f"{label[: _CACHE_SLUG_BUDGET - len(suffix)]}{stem}{suffix}.md"
+        try:
+            stream = path.open("xb")
+        except FileExistsError:
+            # Another writer reserved this path after we read the directory.
+            revision += 1
+            continue
+        with stream:
+            stream.write(content.encode())
+        write_sidecar(path, url=url, content=content)
+        return path
+
+
 def fetch_or_cached(url: str, *, ttl_hours: float = 4.0, force: bool = False) -> CacheResult:
     """Fetch a documentation page, or return a cached copy. Offline-first.
 
@@ -424,8 +451,10 @@ def fetch_or_cached(url: str, *, ttl_hours: float = 4.0, force: bool = False) ->
             :attr:`CacheStatus.NEW`.
           - Network failure → raise :exc:`NoCacheError`.
 
-    File naming convention: ``{page_name}-{YYYY-MM-DD-HHMM}-{source_hash}.md`` inside
-    :data:`~skilllint.vendor_io.SOURCES_DIR`.
+    Cached files live in :data:`~skilllint.vendor_io.SOURCES_DIR`. The first
+    capture per source and minute is named
+    ``{page_name}-{YYYY-MM-DD-HHMM}-{source_hash}.md``. Additional captures in
+    that minute append an increasing revision before the extension.
 
     Args:
         url: URL of the documentation page to fetch.
@@ -446,12 +475,6 @@ def fetch_or_cached(url: str, *, ttl_hours: float = 4.0, force: bool = False) ->
     cached = _find_source_cache(url, source_key)
 
     SOURCES_DIR.mkdir(parents=True, exist_ok=True)
-
-    def _timestamp() -> str:
-        return datetime.now(UTC).strftime("%Y-%m-%d-%H%M")
-
-    def _new_path(capture_name: str) -> Path:
-        return SOURCES_DIR / f"{capture_name[:_CACHE_SLUG_BUDGET]}-{_timestamp()}-{source_key}.md"
 
     if cached is not None:
         cached_path, sidecar = cached
@@ -479,12 +502,8 @@ def fetch_or_cached(url: str, *, ttl_hours: float = 4.0, force: bool = False) ->
                 write_sidecar(cached_path, url=sidecar.url, content=new_content)
             return CacheResult(path=cached_path, status=CacheStatus.UNCHANGED, page_name=page_name, url=url)
 
-        # Keep the source's capture spelling across aliases. Otherwise an alias
-        # can create a different slug in the same minute and sort behind the
-        # older content, even though both filenames have the same source key.
-        new_path = _new_path(derive_page_name(sidecar.url))
-        new_path.write_bytes(new_content.encode())
-        write_sidecar(new_path, url=sidecar.url, content=new_content)
+        # Keep the display label stable when the same source is fetched via an alias.
+        new_path = _write_capture(sidecar.url, source_key, new_content)
         return CacheResult(path=new_path, status=CacheStatus.REFRESHED, page_name=page_name, url=url)
 
     # Catch broadly; re-raise anything that isn't a network error.
@@ -495,9 +514,7 @@ def fetch_or_cached(url: str, *, ttl_hours: float = 4.0, force: bool = False) ->
             raise NoCacheError(url, str(exc)) from exc
         raise
 
-    new_path = _new_path(page_name)
-    new_path.write_bytes(new_content.encode())
-    write_sidecar(new_path, url=url, content=new_content)
+    new_path = _write_capture(url, source_key, new_content)
     return CacheResult(path=new_path, status=CacheStatus.NEW, page_name=page_name, url=url)
 
 

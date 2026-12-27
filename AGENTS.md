@@ -209,6 +209,7 @@ uv run --script scripts/fetch_doc_source.py latest PAGE_NAME
 
 - Cached pages: `.claude/vendor/sources/{page-name}-{YYYY-MM-DD-HHMM}-{source-hash}.md`
 - Sidecar metadata: `.claude/vendor/sources/{page-name}-{YYYY-MM-DD-HHMM}-{source-hash}.meta.json`
+- Additional captures of the same source in the same minute add `-{revision}` before either extension.
 - The full normalized source URL hash separates sources; legacy path-only filenames are reused only with matching validated sidecar provenance.
 - Page names are display labels derived from the URL path (e.g. `https://docs.anthropic.com/en/docs/claude-code/settings.md` → `claude-code--settings`)
 
