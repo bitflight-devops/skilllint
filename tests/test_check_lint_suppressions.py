@@ -69,6 +69,7 @@ def _check(repo: Path, base: str) -> subprocess.CompletedProcess[str]:
             "def check():\n    # ruff: disable[unused-import]\n    import os\n    import sys\n",
             2,
         ),
+        ("from os import path  # noqa: F401\n", "from os import (  # noqa: F401\n    path,\n    name,\n)\n", 1),
     ],
     ids=[
         "new-noqa",
@@ -89,6 +90,7 @@ def _check(repo: Path, base: str) -> subprocess.CompletedProcess[str]:
         "widened-to-multiline-statement",
         "moved-block-end",
         "removed-nested-block-end",
+        "wrapped-import-adds-a-name",
     ],
 )
 def test_rejects_new_or_widened_directive(repository: Path, before: str, after: str, line: int) -> None:
@@ -154,6 +156,8 @@ def test_rejects_wider_multiline_string_suppression(repository: Path, prefix: st
         ("# ruff: noqa: F401\nimport os\nimport sys\n", "import os  # noqa: F401\nimport sys\n"),
         ("from os import path  # noqa: F401\n", "from os import (path)  # noqa: F401\n"),
         ("import sys\nimport os  # noqa: F401\n", "import os  # noqa: F401\nimport sys\n"),
+        ("from os import path, name  # noqa: F401\n", "from os import (  # noqa: F401\n    path,\n    name,\n)\n"),
+        ("from os import (  # noqa: F401\n    path,\n    name,\n)\n", "from os import path, name  # noqa: F401\n"),
     ],
     ids=[
         "line-shift",
@@ -167,6 +171,8 @@ def test_rejects_wider_multiline_string_suppression(repository: Path, prefix: st
         "file-to-line-narrowing",
         "parenthesized-import",
         "reordered-import",
+        "wrapped-import",
+        "collapsed-import",
     ],
 )
 def test_accepts_existing_or_narrowed_suppression(repository: Path, before: str, after: str) -> None:

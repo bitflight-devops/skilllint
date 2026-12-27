@@ -19,6 +19,7 @@ from enum import IntEnum, auto
 from fnmatch import fnmatchcase
 from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import PurePosixPath
+from textwrap import dedent
 from typing import Literal
 
 from skilllint.boundary.ruff_suppression_ingest import (
@@ -59,6 +60,7 @@ class _PythonSource:
     lines: list[str]
     single_statement_rows: frozenset[int]
     suppressions: list[_Suppression]
+    imports: dict[tuple[str, str], frozenset[int]]
 
 
 def _command(*args: str) -> bytes:
@@ -166,17 +168,29 @@ def _multiline_strings(tokens: list[tokenize.TokenInfo]) -> Iterator[tuple[int, 
 def _rule_ranges(tokens: list[tokenize.TokenInfo], statements: dict[int, frozenset[int]]) -> _RuleRanges:
     ranges: _RuleRanges = {}
     for token in tokens:
-        if (
-            token.type == tokenize.NAME
-            and token.string == "import"
-            and (span := statements.get(token.start[0]))
-            and len(span) > 1
-        ):
+        if token.type == tokenize.NAME and token.string == "import" and (span := statements.get(token.start[0])):
             ranges.setdefault(min(span), {})["F401"] = span
     for start, end in _multiline_strings(tokens):
         rules = ranges.setdefault(end, {})
         rules["E501"] = rules.get("E501", frozenset()).union(range(start, end + 1))
     return ranges
+
+
+def _unique_imports(lines: list[str], ranges: _RuleRanges) -> dict[tuple[str, str], frozenset[int]]:
+    matches: dict[tuple[str, str], list[frozenset[int]]] = {}
+    for start, rules in ranges.items():
+        if not (rows := rules.get("F401")):
+            continue
+        statement = dedent("\n".join(lines[start - 1 : max(rows)]))
+        try:
+            syntax = ast.parse(statement)
+        except SyntaxError:
+            continue
+        if len(syntax.body) == 1 and isinstance(syntax.body[0], (ast.Import, ast.ImportFrom)):
+            first = lines[start - 1]
+            indent = first[: len(first) - len(first.lstrip())]
+            matches.setdefault((indent, ast.dump(syntax)), []).append(rows)
+    return {key: candidates[0] for key, candidates in matches.items() if len(candidates) == 1}
 
 
 def _scoped_suppressions(
@@ -291,7 +305,7 @@ def _python_source(raw: bytes, names: dict[str, str]) -> _PythonSource:
             suppressions.extend(_comment_suppressions(token, code_rows, statements, names, ranges))
     suppressions.extend(_block_suppressions(tokens, code_rows, names))
     single_statement_rows = frozenset(row for row, statement in statements.items() if len(statement) == 1)
-    return _PythonSource(lines, single_statement_rows, suppressions)
+    return _PythonSource(lines, single_statement_rows, suppressions, _unique_imports(lines, ranges))
 
 
 def _row_key(line: str, *, complete_statement: bool) -> _RowKey:
@@ -348,11 +362,20 @@ def _source_violations(base: _PythonSource, head: _PythonSource) -> list[tuple[i
     if not head.suppressions:
         return []
     alignment = _row_alignment(base, head)
+    reformatted_imports = {head.imports[key]: base.imports[key] for key in head.imports.keys() & base.imports.keys()}
     violations = []
     for item in head.suppressions:
         base_rows = {alignment.get(row) for row in item.rows}
+        old_import = reformatted_imports.get(item.rows) if item.scope == "line" else None
         added = {
-            selector for selector in item.selectors if not _covered(selector, item.scope, base_rows, base.suppressions)
+            selector
+            for selector in item.selectors
+            if not _covered(
+                selector,
+                item.scope,
+                set(old_import) if selector == "F401" and old_import is not None else base_rows,
+                base.suppressions,
+            )
         }
         if added:
             detail = "all rules" if _BLANKET in added else ", ".join(sorted(added))
