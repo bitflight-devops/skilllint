@@ -65,6 +65,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -77,9 +79,18 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked
 
+      - name: Block new lint suppressions
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: uv run --locked python scripts/check_lint_suppressions.py "$BASE_SHA"
+
       - name: Lint code
         run: uv run --locked ruff check --no-fix --output-format=github
         continue-on-error: false
+
+      - name: Check tracked files stayed unchanged
+        run: git diff --exit-code HEAD --
 
   typecheck-ty:
     name: Type Checking (ty)
@@ -123,6 +134,9 @@ jobs:
       - name: Run fast test profile
         run: uv run --locked python scripts/run_fast_tests.py
 
+      - name: Test coverage summary script
+        run: node --test scripts/post_coverage_summary.test.mjs
+
   test:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -153,6 +167,9 @@ jobs:
 
       - name: Assert rules completeness
         run: uv run --locked python scripts/assert_rules_completeness.py
+
+      - name: Check tracked files stayed unchanged
+        run: git diff --exit-code HEAD --
 
       - name: Upload coverage XML
         uses: actions/upload-artifact@v7.0.2

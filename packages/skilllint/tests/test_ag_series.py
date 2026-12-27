@@ -14,9 +14,10 @@ from __future__ import annotations
 import datetime
 import json
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_type
 
 import pytest
+from pydantic import JsonValue
 
 from skilllint import frontmatter_yaml
 from skilllint.frontmatter_core import AgentFrontmatter, extract_frontmatter
@@ -444,7 +445,7 @@ class TestAgentFrontmatterSkillsShape:
     )
     def test_skills_authored_shape_round_trips(self, value: object) -> None:
         model = AgentFrontmatter.model_validate({"name": "a", "description": "d", "skills": value})
-        assert model.skills == value
+        assert assert_type(model.skills, JsonValue) == value
         assert model.model_dump()["skills"] == value
 
     @pytest.mark.parametrize(

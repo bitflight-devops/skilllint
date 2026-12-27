@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import msgspec.json
+from git import Repo
 
 from skilllint.plugin_validator import FileType, HookValidator
 
@@ -130,6 +131,24 @@ class TestDetectFileType:
 
 class TestHookConfigValidation:
     """Test HookValidator on hooks.json files."""
+
+    def test_non_executable_script_warns_without_failing(self, tmp_path: Path) -> None:
+        """A valid hook with a non-executable script still passes validation."""
+        script = tmp_path / "hook.sh"
+        script.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+        script.chmod(0o644)
+        with Repo.init(tmp_path) as repo:
+            repo.index.add([script.name])
+        hooks_json = tmp_path / "hooks.json"
+        hooks_json.write_bytes(
+            msgspec.json.encode({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "./hook.sh"}]}]}})
+        )
+
+        result = HookValidator().validate(hooks_json)
+
+        assert result.passed is True
+        assert not result.errors
+        assert [issue.code for issue in result.warnings] == ["HK005"]
 
     def test_valid_hooks_json_passes(self, tmp_path: Path) -> None:
         """Test valid hooks.json passes validation.

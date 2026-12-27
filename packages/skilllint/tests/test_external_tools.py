@@ -103,7 +103,9 @@ def test_validate_with_claude_when_not_plugin_directory(mocker: MockerFixture, t
     assert "skipped" in output.lower()
 
 
-def test_validate_with_claude_success(mocker: MockerFixture, sample_plugin_dir: Path) -> None:
+def test_validate_with_claude_success(
+    mocker: MockerFixture, monkeypatch: pytest.MonkeyPatch, sample_plugin_dir: Path
+) -> None:
     """Test validate_with_claude returns success when validation passes.
 
     Tests: Successful claude plugin validation
@@ -111,6 +113,8 @@ def test_validate_with_claude_success(mocker: MockerFixture, sample_plugin_dir: 
     Why: Verify success path returns correct status and output
     """
     # Arrange: Mock claude available and successful validation
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(sample_plugin_dir))
     mocker.patch("skilllint.validators.plugins.shutil.which", return_value="/usr/local/bin/claude")
     mock_run = mocker.patch("skilllint.validators.plugins.subprocess.run")
     mock_run.return_value = mocker.Mock(returncode=0, stdout="Plugin validation passed", stderr="")
@@ -129,6 +133,11 @@ def test_validate_with_claude_success(mocker: MockerFixture, sample_plugin_dir: 
     assert call_args[1] == "plugin"
     assert call_args[2] == "validate"
     assert call_args[3] == str(sample_plugin_dir)
+    child_env = mock_run.call_args.kwargs["env"]
+    child_session = child_env.get("CLAUDECODE")
+    assert child_session is None
+    assert child_env["CLAUDE_CONFIG_DIR"] == str(sample_plugin_dir)
+    assert os.environ["CLAUDECODE"] == "1"
 
 
 def test_validate_with_claude_failure(mocker: MockerFixture, sample_plugin_dir: Path) -> None:
@@ -425,7 +434,6 @@ def test_get_staged_files_with_no_staged_files(mocker: MockerFixture) -> None:
 
 
 def test_get_staged_files_without_head(mocker: MockerFixture) -> None:
-    """Return an empty list when GitPython cannot resolve HEAD."""
     mock_repo = mocker.Mock()
     type(mock_repo.head).commit = mocker.PropertyMock(side_effect=ValueError("no HEAD"))
     mocker.patch("skilllint.plugin_validator.Repo", return_value=mock_repo)
@@ -434,7 +442,6 @@ def test_get_staged_files_without_head(mocker: MockerFixture) -> None:
 
 
 def test_get_staged_files_handles_diff_error(mocker: MockerFixture) -> None:
-    """Return an empty list when Git cannot diff the index."""
     from git.exc import GitCommandError
 
     mock_repo = mocker.Mock()
@@ -446,7 +453,6 @@ def test_get_staged_files_handles_diff_error(mocker: MockerFixture) -> None:
 
 @pytest.mark.parametrize("error_type", [RuntimeError, ValueError])
 def test_get_staged_files_propagates_unexpected_diff_error(mocker: MockerFixture, error_type: type[Exception]) -> None:
-    """Expose unexpected errors to the caller."""
     mock_repo = mocker.Mock()
     mock_repo.index.diff.side_effect = error_type("unexpected diff failure")
     mocker.patch("skilllint.plugin_validator.Repo", return_value=mock_repo)

@@ -67,14 +67,20 @@ repos:
         files: ^pyproject\.toml$
 
   # Python formatting and linting
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.8
+  - repo: local
     hooks:
       - id: ruff
         name: Lint Python with ruff
-        args: [--fix, --exit-non-zero-on-fix]
+        entry: uv run --locked ruff check --force-exclude --fix --exit-non-zero-on-fix
+        language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
       - id: ruff-format
         name: Format Python with ruff
+        entry: uv run --locked ruff format --force-exclude
+        language: system
+        types_or: [python, pyi, jupyter, markdown]
+        require_serial: true
   # JavaScript/TypeScript linting with oxlint
   - repo: https://github.com/oxc-project/mirrors-oxlint
     rev: "v1.80.0"

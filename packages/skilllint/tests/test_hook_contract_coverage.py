@@ -58,6 +58,18 @@ def test_embedded_hooks_report_malformed_configuration(
     assert all(issue.platform == "claude-code" for issue in result.errors)
 
 
+@pytest.mark.parametrize("missing", ["server", "tool"])
+def test_mcp_tool_hooks_require_both_fields(tmp_path: Path, missing: str) -> None:
+    entry: dict[str, JsonValue] = {"type": "mcp_tool", "server": "demo", "tool": "check"}
+    validator = HookValidator()
+    assert validator.validate_embedded_hooks(_hooks(entry), tmp_path).passed
+
+    del entry[missing]
+    result = validator.validate_embedded_hooks(_hooks(entry), tmp_path)
+    assert not result.passed
+    assert any(issue.code == "HK003" and issue.field.endswith("." + missing) for issue in result.errors)
+
+
 @pytest.mark.parametrize(
     ("entry", "field"),
     [

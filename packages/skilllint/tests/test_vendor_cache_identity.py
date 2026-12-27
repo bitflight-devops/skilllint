@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Barrier, Thread
 from typing import TYPE_CHECKING
 
 import httpx
@@ -14,7 +15,15 @@ import pytest
 from typer.testing import CliRunner
 
 from skilllint.plugin_validator import app
-from skilllint.vendor_cache import CacheStatus, NoCacheError, derive_page_name, fetch_or_cached, find_latest
+from skilllint.vendor_cache import (
+    CacheStatus,
+    IntegrityStatus,
+    NoCacheError,
+    derive_page_name,
+    fetch_or_cached,
+    find_latest,
+    verify_integrity,
+)
 from skilllint.vendor_io import load_sidecar, write_sidecar
 
 if TYPE_CHECKING:
@@ -384,6 +393,65 @@ def test_changed_alias_refresh_cannot_select_older_slug_in_same_minute(tmp_path:
     assert find_latest(derive_page_name(alias), sources_dir=tmp_path) == refreshed.path
     fetch.assert_has_calls([mocker.call(alias), mocker.call(canonical)])
     assert fetch.call_count == 2
+
+
+@pytest.mark.parametrize("page_name", ["settings", "long-page-" * 19])
+def test_changed_same_minute_refreshes_retain_every_capture(
+    tmp_path: Path, mocker: MockerFixture, page_name: str
+) -> None:
+    mocker.patch("skilllint.vendor_cache.SOURCES_DIR", tmp_path)
+    clock = mocker.patch("skilllint.vendor_cache.datetime", wraps=datetime)
+    clock.now.return_value = datetime(2026, 11, 4, 11, 37, tzinfo=UTC)
+    url = f"https://a.example/docs/{page_name}.md"
+    # Cross a decimal digit boundary to distinguish numeric from lexical order.
+    contents = [f"capture {index}" for index in range(12)]
+    mocker.patch("skilllint.vendor_cache.fetch_url_text", side_effect=[*contents, contents[-1]])
+
+    results = [fetch_or_cached(url, force=True) for _ in contents]
+
+    assert results[0].status is CacheStatus.NEW
+    assert all(result.status is CacheStatus.REFRESHED for result in results[1:])
+    assert len({result.path for result in results}) == len(contents)
+    assert [result.path.read_text(encoding="utf-8") for result in results] == contents
+    assert all(verify_integrity(result.path).status is IntegrityStatus.INTACT for result in results)
+    assert find_latest(page_name, sources_dir=tmp_path) == results[-1].path
+    assert fetch_or_cached(url).path == results[-1].path
+    unchanged = fetch_or_cached(url, force=True)
+    assert unchanged.status is CacheStatus.UNCHANGED
+    assert unchanged.path == results[-1].path
+
+
+def test_concurrent_changed_refreshes_with_equal_clock_keep_separate_pairs(
+    tmp_path: Path, mocker: MockerFixture
+) -> None:
+    mocker.patch("skilllint.vendor_cache.SOURCES_DIR", tmp_path)
+    clock = mocker.patch("skilllint.vendor_cache.datetime", wraps=datetime)
+    clock.now.return_value = datetime(2026, 11, 4, 11, 37, tzinfo=UTC)
+    url = "https://a.example/docs/settings.md"
+    fetch = mocker.patch("skilllint.vendor_cache.fetch_url_text", return_value="old content")
+    first = fetch_or_cached(url)
+    aliases = [f"{url}#section-{index}" for index in range(2)]
+    # Synchronize after both readers find the same prior entry. Bound the wait
+    # so a regression that skips one reader cannot hang pytest.
+    barrier = Barrier(len(aliases), timeout=5)
+
+    def changed_content(requested: str) -> str:
+        barrier.wait()
+        return f"new content from {requested}"
+
+    fetch.side_effect = changed_content
+    with ThreadPoolExecutor(max_workers=len(aliases)) as executor:
+        results = [executor.submit(fetch_or_cached, alias, force=True) for alias in aliases]
+        captures = [future.result() for future in results]
+
+    assert all(capture.status is CacheStatus.REFRESHED for capture in captures)
+    assert len({first.path, *(capture.path for capture in captures)}) == len(aliases) + 1
+    assert first.path.read_text(encoding="utf-8") == "old content"
+    assert verify_integrity(first.path).status is IntegrityStatus.INTACT
+    for alias, capture in zip(aliases, captures, strict=True):
+        assert capture.path.read_text(encoding="utf-8") == f"new content from {alias}"
+        assert verify_integrity(capture.path).status is IntegrityStatus.INTACT
+    assert find_latest("settings", sources_dir=tmp_path) in {capture.path for capture in captures}
 
 
 def test_complete_short_label_does_not_match_truncated_long_label(tmp_path: Path, mocker: MockerFixture) -> None:

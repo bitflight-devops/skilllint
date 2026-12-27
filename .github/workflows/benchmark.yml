@@ -32,6 +32,10 @@ jobs:
   benchmark-io:
     name: I/O Performance Benchmark
     runs-on: ubuntu-latest
+    # Three scenarios per ref, three samples each, and two refs gave a
+    # nine-minute sample budget at the previous 30-second cutoff. Allow
+    # another minute for checkout, dependency setup, and uploading results.
+    timeout-minutes: 10
     if: github.event_name != 'release'
     steps:
       - name: Checkout compare ref
@@ -119,9 +123,7 @@ jobs:
       - name: Preserve scripts before base-ref checkout
         if: steps.base_ref_io.outputs.ref != ''
         run: |
-          if [ -f scripts/bench_io.py ]; then
-            cp scripts/bench_io.py /tmp/bench_io.py
-          fi
+          cp scripts/bench_io.py "$RUNNER_TEMP/bench_io.py"
           if [ -f scripts/bench_ratio.py ]; then
             cp scripts/bench_ratio.py /tmp/bench_ratio.py
           fi
@@ -150,36 +152,18 @@ jobs:
 
       - name: Run base scan-clean I/O benchmark
         if: steps.base_ref_io.outputs.ref != ''
-        run: |
-          set -o pipefail
-          source .venv/bin/activate
-          BENCH_IO=scripts/bench_io.py
-          if [ ! -f "$BENCH_IO" ]; then
-            BENCH_IO=/tmp/bench_io.py
-          fi
-          python "$BENCH_IO" /tmp/bench-clean --output scripts/results/bench_io_clean_base_gh.json | tee scripts/results/bench_io_clean_base.json
+        shell: bash
+        run: uv run --locked python "$RUNNER_TEMP/bench_io.py" /tmp/bench-clean --output scripts/results/bench_io_clean_base_gh.json | tee scripts/results/bench_io_clean_base.json
 
       - name: Run base scan-violations I/O benchmark
         if: steps.base_ref_io.outputs.ref != ''
-        run: |
-          set -o pipefail
-          source .venv/bin/activate
-          BENCH_IO=scripts/bench_io.py
-          if [ ! -f "$BENCH_IO" ]; then
-            BENCH_IO=/tmp/bench_io.py
-          fi
-          python "$BENCH_IO" /tmp/bench-violations --output scripts/results/bench_io_violations_base_gh.json | tee scripts/results/bench_io_violations_base.json
+        shell: bash
+        run: uv run --locked python "$RUNNER_TEMP/bench_io.py" /tmp/bench-violations --output scripts/results/bench_io_violations_base_gh.json | tee scripts/results/bench_io_violations_base.json
 
       - name: Run base fix-violations I/O benchmark
         if: steps.base_ref_io.outputs.ref != ''
-        run: |
-          set -o pipefail
-          source .venv/bin/activate
-          BENCH_IO=scripts/bench_io.py
-          if [ ! -f "$BENCH_IO" ]; then
-            BENCH_IO=/tmp/bench_io.py
-          fi
-          python "$BENCH_IO" /tmp/bench-violations --mode fix --output scripts/results/bench_io_fix_base_gh.json | tee scripts/results/bench_io_fix_base.json
+        shell: bash
+        run: uv run --locked python "$RUNNER_TEMP/bench_io.py" /tmp/bench-violations --mode fix --output scripts/results/bench_io_fix_base_gh.json | tee scripts/results/bench_io_fix_base.json
 
       - name: Upload base benchmark results
         if: steps.base_ref_io.outputs.ref != ''
@@ -489,6 +473,9 @@ jobs:
   benchmark-release:
     name: Release Benchmark
     runs-on: ubuntu-latest
+    # Use the I/O job's budget for the smaller scan matrix plus the CPU run,
+    # release tag lookup, and base dependency setup.
+    timeout-minutes: 10
     if: github.event_name == 'release'
     steps:
       - name: Checkout release tag
@@ -522,6 +509,7 @@ jobs:
           echo "tag=${BASE}" >> "$GITHUB_OUTPUT"
 
       - name: Run I/O benchmark (release)
+        shell: bash
         run: |
           source .venv/bin/activate
           mkdir -p scripts/results
@@ -534,9 +522,7 @@ jobs:
 
       - name: Preserve bench_io.py before base-ref checkout
         run: |
-          if [ -f scripts/bench_io.py ]; then
-            cp scripts/bench_io.py /tmp/bench_io_release.py
-          fi
+          cp scripts/bench_io.py "$RUNNER_TEMP/bench_io.py"
           if [ -f scripts/bench_ratio.py ]; then
             cp scripts/bench_ratio.py /tmp/bench_ratio_release.py
           fi
@@ -552,17 +538,18 @@ jobs:
           fetch-depth: 0
           clean: false
 
+      - name: Reinstall dependencies for base ref
+        if: steps.base_ref.outputs.tag != ''
+        run: uv sync --locked
+
       - name: Drop OS page cache (base ref)
         if: steps.base_ref.outputs.tag != ''
         run: echo 3 | sudo tee /proc/sys/vm/drop_caches || true
 
       - name: Run base I/O benchmark
         if: steps.base_ref.outputs.tag != ''
-        run: |
-          source .venv/bin/activate
-          BENCH_IO=scripts/bench_io.py
-          if [ ! -f "$BENCH_IO" ]; then BENCH_IO=/tmp/bench_io_release.py; fi
-          python "$BENCH_IO" /tmp/bench-plugin --output scripts/results/bench_io_base_gh.json | tee scripts/results/benchmark_results_base.json
+        shell: bash
+        run: uv run --locked python "$RUNNER_TEMP/bench_io.py" /tmp/bench-plugin --output scripts/results/bench_io_base_gh.json | tee scripts/results/benchmark_results_base.json
 
       - name: Compute and print performance ratio
         if: steps.base_ref.outputs.tag != ''
