@@ -6,9 +6,40 @@ import sys
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 from scripts import bench_io
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_io_benchmark_records_lint_runs_past_the_old_cutoff(
+    tmp_path: Path, mocker: MockerFixture, exit_code: int
+) -> None:
+    duration = 31.0  # The previous per-sample timeout was 30 seconds.
+
+    def complete(
+        command: list[str], *, timeout: float | None = None, **options: object
+    ) -> subprocess.CompletedProcess[str]:
+        if timeout is not None and timeout < duration:
+            raise subprocess.TimeoutExpired(command, timeout)
+        return subprocess.CompletedProcess(command, exit_code, "", "")
+
+    mocker.patch.object(bench_io.shutil, "which", return_value="skilllint")
+    mocker.patch.object(bench_io.subprocess, "run", side_effect=complete)
+    mocker.patch.object(bench_io, "time").perf_counter.side_effect = [0.0, duration]
+
+    assert bench_io.run_benchmark(tmp_path, runs=1)["scan_mean_ms"] == 31_000
+
+
+def test_io_benchmark_rejects_usage_errors(tmp_path: Path, mocker: MockerFixture) -> None:
+    mocker.patch.object(bench_io.shutil, "which", return_value="skilllint")
+    mocker.patch.object(bench_io.subprocess, "run", return_value=subprocess.CompletedProcess([], 2, "", "usage error"))
+
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        bench_io.run_benchmark(tmp_path, runs=1)
+
+    assert raised.value.returncode == 2
 
 
 def test_fix_benchmark_starts_every_run_with_the_original_input(
