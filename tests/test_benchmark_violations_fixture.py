@@ -67,3 +67,4 @@ def test_benchmark_violations_are_detected_and_fixed(tmp_path: Path) -> None:
     assert _check(tmp_path, "--fix") == []
     unchanged = [name for name in files if (tmp_path / name).read_bytes() == originals[name]]
     assert not unchanged
+    assert _check(tmp_path) == []
