@@ -143,11 +143,16 @@ def test_documented_config_install_and_run_commands(staged_repository: Path, run
 
     installed = _run([*runner, "install"], staged_repository)
     assert installed.returncode == 0, installed.stdout + installed.stderr
-    assert (staged_repository / ".git/hooks/pre-commit").is_file()
+
+    invalid_diagnostic = "skills/invalid/SKILL.md:2:1: error[FM010]"
+    commit = _run([*runner[:-1], "git", "commit", "-m", "Check installed skilllint hook"], staged_repository)
+    commit_output = commit.stdout + commit.stderr
+    assert commit.returncode == 1, commit_output
+    assert invalid_diagnostic in commit_output
 
     all_files = _run([*runner, "run", "skilllint", "--all-files"], staged_repository)
     assert all_files.returncode == 1, all_files.stdout + all_files.stderr
-    assert "skills/invalid/SKILL.md:2:1: error[FM010]" in all_files.stdout
+    assert invalid_diagnostic in all_files.stdout
     assert "failing-examples/SKILL.md" not in all_files.stdout
 
     selected = _run([*runner, "run", "skilllint", "--files", "skills/my-skill/SKILL.md"], staged_repository)

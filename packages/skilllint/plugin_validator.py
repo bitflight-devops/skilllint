@@ -485,7 +485,7 @@ def get_staged_files() -> list[Path]:
         return [Path(item.a_path) for item in diffs if item.a_path]
     except (InvalidGitRepositoryError, NoSuchPathError, ValueError):
         return []
-    except Exception:  # ruff: ignore[blind-except]
+    except Exception:  # ruff: ignore[catch-exception-or-base-exception]
         return []
 
 
