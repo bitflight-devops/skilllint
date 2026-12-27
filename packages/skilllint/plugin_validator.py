@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
 
 import typer
 from git import Repo
-from git.exc import InvalidGitRepositoryError, NoSuchPathError
+from git.exc import GitCommandError, InvalidGitRepositoryError
 
 import skilllint.rules  # ruff: ignore[unused-import] — ensures all 15 series modules register into RULE_REGISTRY
 from skilllint.adapters import ALL_RULE_SERIES, PlatformAdapter, load_adapters, matches_file
@@ -466,27 +466,23 @@ def generate_docs_url(error_code: ErrorCode | str) -> str:
 
 
 def get_staged_files() -> list[Path]:
-    """Get list of staged files for pre-commit context.
-
-    Uses GitPython to identify which files are staged for commit (index vs HEAD).
-    Used in pre-commit hooks to validate only changed files.
+    """Return the paths staged against HEAD.
 
     Returns:
-        List of Path objects for staged files
-        Empty list if not in a git repository or no staged files
-
-    Raises:
-        Never raises - returns empty list on failure
+        Staged paths, or an empty list if the repository or HEAD is unavailable
+        or Git fails to diff the index.
     """
     try:
         repo = Repo(search_parent_directories=True)
-        # diff between index (staged) and HEAD commit gives staged files
-        diffs = repo.index.diff(repo.head.commit)
-        return [Path(item.a_path) for item in diffs if item.a_path]
-    except (InvalidGitRepositoryError, NoSuchPathError, ValueError):
+        try:
+            head = repo.head.commit
+        except ValueError:
+            return []
+        diffs = repo.index.diff(head)
+    except (GitCommandError, InvalidGitRepositoryError, OSError):
         return []
-    except Exception:  # ruff: ignore[catch-exception-or-base-exception]
-        return []
+
+    return [Path(item.a_path) for item in diffs if item.a_path]
 
 
 # ============================================================================
