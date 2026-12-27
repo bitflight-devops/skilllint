@@ -433,42 +433,32 @@ def test_get_staged_files_with_no_staged_files(mocker: MockerFixture) -> None:
     assert result == []
 
 
-def test_get_staged_files_handles_value_error(mocker: MockerFixture) -> None:
-    """Test get_staged_files handles ValueError gracefully (e.g. empty/bare repo).
+def test_get_staged_files_without_head(mocker: MockerFixture) -> None:
+    mock_repo = mocker.Mock()
+    type(mock_repo.head).commit = mocker.PropertyMock(side_effect=ValueError("no HEAD"))
+    mocker.patch("skilllint.plugin_validator.Repo", return_value=mock_repo)
 
-    Tests: Handling repos with no HEAD commit
-    How: Mock Repo to raise ValueError
-    Why: Verify graceful degradation for empty repositories
-    """
-    # Arrange: Mock Repo to raise ValueError (e.g. no HEAD)
-    mocker.patch("skilllint.plugin_validator.Repo", side_effect=ValueError("no HEAD"))
-
-    # Act: Get staged files
-    result = get_staged_files()
-
-    # Assert: Returns empty list (graceful degradation)
-    assert result == []
+    assert get_staged_files() == []
 
 
 def test_get_staged_files_handles_diff_error(mocker: MockerFixture) -> None:
-    """Test get_staged_files handles errors from index.diff gracefully.
+    from git.exc import GitCommandError
 
-    Tests: Handling GitPython diff failures
-    How: Mock index.diff to raise an exception
-    Why: Verify non-repo errors are handled gracefully
-    """
-    from git.exc import InvalidGitRepositoryError
-
-    # Arrange: Mock repo where index.diff raises
     mock_repo = mocker.Mock()
-    mock_repo.index.diff.side_effect = InvalidGitRepositoryError("error")
+    mock_repo.index.diff.side_effect = GitCommandError(["git", "diff", "--cached"], 128)
     mocker.patch("skilllint.plugin_validator.Repo", return_value=mock_repo)
 
-    # Act: Get staged files
-    result = get_staged_files()
+    assert get_staged_files() == []
 
-    # Assert: Returns empty list (graceful degradation)
-    assert result == []
+
+@pytest.mark.parametrize("error_type", [RuntimeError, ValueError])
+def test_get_staged_files_propagates_unexpected_diff_error(mocker: MockerFixture, error_type: type[Exception]) -> None:
+    mock_repo = mocker.Mock()
+    mock_repo.index.diff.side_effect = error_type("unexpected diff failure")
+    mocker.patch("skilllint.plugin_validator.Repo", return_value=mock_repo)
+
+    with pytest.raises(error_type):
+        get_staged_files()
 
 
 def test_get_staged_files_os_error(mocker: MockerFixture) -> None:
