@@ -18,28 +18,12 @@ from readme_renderer.markdown import render
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT = shutil.which("git") or "git"
-EXPECTED = {
-    "AGENTS.md",
-    "CLAUDE.md",
-    "README.md",
-    "docs/TYPING_POLICY.md",
-    "docs/design-markdown-link-conventions.md",
-    "docs/design-rule-provenance-registry.md",
-    "docs/maintainer-extension-guide.md",
-    "docs/runtime-contracts/claude-code-agent-skills-2.1.251.md",
-    "docs/usage.md",
-    "docs/output-formats.md",
-    "docs/vendor-cache.md",
-    "docs/architecture.md",
-    "plugins/agentskills-skilllint/README.md",
-    "plugins/agentskills-skilllint/skills/skilllint/SKILL.md",
-}
 LINK = re.compile(r"!?(?:\[[^]]*\])\(([^)\s]+)(?:\s+[^)]*)?\)")
 FENCE = re.compile(r"^```.*?^```\s*$", re.MULTILINE | re.DOTALL)
 
 
-def _tracked() -> set[str]:
-    result = subprocess.run([GIT, "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True)
+def _tracked(root: Path) -> set[str]:
+    result = subprocess.run([GIT, "ls-files"], cwd=root, check=True, capture_output=True, text=True)
     return set(result.stdout.splitlines())
 
 
@@ -77,29 +61,21 @@ def _validate_links(path: str, text: str, root: Path) -> list[str]:
 def validate_documentation_contract(root: Path = ROOT) -> list[str]:
     """Return violations in the maintained file inventory and local links."""
     errors: list[str] = []
-    tracked = (
-        _tracked()
-        if root == ROOT
-        else set(
-            subprocess.run([GIT, "ls-files"], cwd=root, check=True, capture_output=True, text=True).stdout.splitlines()
-        )
-    )
-    narrative = _narrative(tracked)
+    narrative = _narrative(_tracked(root))
     ownership_path = root / "docs/documentation-ownership.toml"
     try:
         owners = tomllib.loads(ownership_path.read_text(encoding="utf-8"))["owners"]
     except (OSError, KeyError, tomllib.TOMLDecodeError) as exc:
         return [f"cannot load ownership: {exc}"]
-    if narrative != EXPECTED:
+    owned = set(owners)
+    if narrative != owned:
         errors.append(
-            f"narrative inventory mismatch: extra={sorted(narrative - EXPECTED)} missing={sorted(EXPECTED - narrative)}"
+            f"documentation ownership mismatch: unowned={sorted(narrative - owned)} untracked={sorted(owned - narrative)}"
         )
-    if set(owners) != EXPECTED:
-        errors.append("ownership mapping must match the maintained document inventory")
     values = list(owners.values())
     if len(values) != len(set(values)):
         errors.append("ownership topics must be unique")
-    for path in EXPECTED:
+    for path in sorted(narrative):
         target = root / path
         if not target.is_file():
             errors.append(f"missing maintained document: {path}")
@@ -156,7 +132,7 @@ def main() -> int:
     errors = validate_documentation_contract()
     if args.external_json:
         links: list[dict[str, str]] = []
-        for path in EXPECTED:
+        for path in sorted(_narrative(_tracked(ROOT))):
             text = (ROOT / path).read_text(encoding="utf-8")
             links.extend(
                 {"url": raw, "source": path, "status": "unverified"}
