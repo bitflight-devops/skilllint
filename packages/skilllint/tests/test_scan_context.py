@@ -14,6 +14,7 @@ from typing import no_type_check
 import pytest
 
 from skilllint.boundary.component_references import CommandReference, ComponentReference
+from skilllint.file_types import FileType
 from skilllint.scan_runtime import (
     KNOWN_PROVIDER_DIRS,
     PLUGIN_FILTER_TYPE_MAP,
@@ -26,6 +27,21 @@ from skilllint.scan_runtime import (
     _resolve_filter_and_expand_paths,
     detect_scan_context,
 )
+
+
+@pytest.mark.parametrize(
+    ("context", "expected"),
+    [
+        (ScanContext.PLUGIN, FileType.UNKNOWN),
+        (ScanContext.PROVIDER, FileType.AGENT),
+        (ScanContext.BARE, FileType.AGENT),
+    ],
+)
+def test_skill_internal_agent_is_excluded_only_in_plugin_scope(
+    tmp_path: Path, context: ScanContext, expected: FileType
+) -> None:
+    path = tmp_path / "skills" / "review" / "agents" / "helper.md"
+    assert FileType.detect_file_type(path, scan_context=context, plugin_root=tmp_path) == expected
 
 
 @no_type_check
