@@ -32,6 +32,9 @@ jobs:
   benchmark-io:
     name: I/O Performance Benchmark
     runs-on: ubuntu-latest
+    # Three scenarios per ref, three samples each, and two refs gave a
+    # nine-minute sample budget at the previous 30-second cutoff. Allow
+    # another minute for checkout, dependency setup, and uploading results.
     timeout-minutes: 10
     if: github.event_name != 'release'
     steps:
@@ -470,6 +473,8 @@ jobs:
   benchmark-release:
     name: Release Benchmark
     runs-on: ubuntu-latest
+    # Use the I/O job's budget for the smaller scan matrix plus the CPU run,
+    # release tag lookup, and base dependency setup.
     timeout-minutes: 10
     if: github.event_name == 'release'
     steps:
