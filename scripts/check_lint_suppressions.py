@@ -37,11 +37,13 @@ _NOQA_DELIMITERS = re.compile(r"^[\s,]+")
 _RUFF = re.compile(r"#\s*ruff\s*:\s*(?P<action>file-ignore|disable|enable|ignore)\s*\[(?P<codes>[^#\]]+)\]")
 _RUFF_SELECTOR = re.compile(r"[a-zA-Z][a-zA-Z0-9_:-]*")
 _RULE_CODE = re.compile(r"([A-Z]+)([0-9]*)")
+_NOTEBOOK_SHELL = re.compile(r"^[ \t]*(?:[A-Za-z_]\w*[ \t]*=[ \t]*)?(?=!)")
 _BLANKET = "*"
 
 _Scope = Literal["line", "file", "block"]
 _PendingBlocks = dict[tuple[str, tuple[str, ...]], deque[int]]
 _RowKey = str | tuple[str, str]
+_RuleRanges = dict[int, dict[str, frozenset[int]]]
 
 
 @dataclass(frozen=True)
@@ -146,12 +148,45 @@ def _ruff_codes(match: re.Match[str]) -> tuple[str, ...]:
     return codes if all(_RUFF_SELECTOR.fullmatch(code) for code in codes) else ()
 
 
+def _multiline_strings(tokens: list[tokenize.TokenInfo]) -> Iterator[tuple[int, int]]:
+    fstrings: list[int] = []
+    for token in tokens:
+        start, end = token.start[0], token.end[0]
+        kind = tokenize.tok_name[token.type]
+        if kind == "FSTRING_START":
+            fstrings.append(start)
+        elif kind == "FSTRING_END":
+            start = fstrings.pop()
+            if end > start:
+                yield start, end
+        elif token.type == tokenize.STRING and end > start:
+            yield start, end
+
+
+def _rule_ranges(tokens: list[tokenize.TokenInfo], statements: dict[int, frozenset[int]]) -> _RuleRanges:
+    ranges: _RuleRanges = {}
+    for token in tokens:
+        if (
+            token.type == tokenize.NAME
+            and token.string == "import"
+            and (span := statements.get(token.start[0]))
+            and len(span) > 1
+        ):
+            ranges.setdefault(min(span), {})["F401"] = span
+    for start, end in _multiline_strings(tokens):
+        rules = ranges.setdefault(end, {})
+        rules["E501"] = rules.get("E501", frozenset()).union(range(start, end + 1))
+    return ranges
+
+
 def _scoped_suppressions(
-    line: int, scope: _Scope, rows: frozenset[int], selectors: frozenset[str], imports: dict[int, frozenset[int]]
+    line: int, scope: _Scope, rows: frozenset[int], selectors: frozenset[str], ranges: _RuleRanges
 ) -> Iterator[_Suppression]:
-    if scope == "line" and (span := imports.get(line)) and ({"F401", _BLANKET} & selectors):
-        yield _Suppression(line, "line", span, frozenset({"F401"}))
-        selectors -= {"F401"}
+    if scope == "line":
+        for rule, span in ranges.get(line, {}).items():
+            if rule in selectors or _BLANKET in selectors:
+                yield _Suppression(line, "line", span, frozenset({rule}))
+                selectors -= {rule}
     if selectors:
         yield _Suppression(line, scope, rows, selectors)
 
@@ -161,7 +196,7 @@ def _comment_suppressions(
     code_rows: list[int],
     statements: dict[int, frozenset[int]],
     names: dict[str, str],
-    imports: dict[int, frozenset[int]],
+    ranges: _RuleRanges,
 ) -> list[_Suppression]:
     line, column = comment.start
     suppressions = []
@@ -173,7 +208,7 @@ def _comment_suppressions(
         if legacy_scope not in legacy_scopes:
             legacy_scopes.add(legacy_scope)
             selectors = _noqa_selectors(match["rest"])
-            suppressions.extend(_scoped_suppressions(line, legacy_scope, frozenset({line}), selectors, imports))
+            suppressions.extend(_scoped_suppressions(line, legacy_scope, frozenset({line}), selectors, ranges))
     for match in _RUFF.finditer(comment.string):
         if match["action"] in {"disable", "enable"}:
             continue
@@ -190,7 +225,7 @@ def _comment_suppressions(
                 row = code_rows[next_code]
                 statement = statements[row]
                 rows = frozenset({row}) if min(statement) < line else statement
-        suppressions.extend(_scoped_suppressions(line, scope, rows, selectors, imports))
+        suppressions.extend(_scoped_suppressions(line, scope, rows, selectors, ranges))
     return suppressions
 
 
@@ -247,20 +282,13 @@ def _python_source(raw: bytes, names: dict[str, str]) -> _PythonSource:
     lines = text.split("\n")
     tokens = list(tokenize.generate_tokens(StringIO(text).readline))
     code_rows, statements = _code_rows(tokens)
-    imports = {
-        min(span): span
-        for token in tokens
-        if token.type == tokenize.NAME
-        and token.string == "import"
-        and (span := statements.get(token.start[0]))
-        and len(span) > 1
-    }
+    ranges = _rule_ranges(tokens, statements)
     suppressions = []
     for token in tokens:
         if token.type == tokenize.COMMENT:
             line, column = token.start
             lines[line - 1] = lines[line - 1][:column].rstrip()
-            suppressions.extend(_comment_suppressions(token, code_rows, statements, names, imports))
+            suppressions.extend(_comment_suppressions(token, code_rows, statements, names, ranges))
     suppressions.extend(_block_suppressions(tokens, code_rows, names))
     single_statement_rows = frozenset(row for row, statement in statements.items() if len(statement) == 1)
     return _PythonSource(lines, single_statement_rows, suppressions)
@@ -416,11 +444,31 @@ def _config_violations(base: _ConfigSuppressions, head: _ConfigSuppressions) -> 
     return violations
 
 
+def _notebook_python(source: bytes) -> bytes:
+    lines = source.decode().splitlines(keepends=True)
+    escapes = {row: match.end() for row, line in enumerate(lines, 1) if (match := _NOTEBOOK_SHELL.match(line))}
+    if not escapes:
+        return source
+    masked = "".join(
+        line[:offset] + "# " + line[offset:] if (offset := escapes.get(row)) is not None else line
+        for row, line in enumerate(lines, 1)
+    )
+    string_rows = {
+        row
+        for start, end in _multiline_strings(list(tokenize.generate_tokens(StringIO(masked).readline)))
+        for row in range(start, end + 1)
+    }
+    for row in escapes.keys() - string_rows:
+        line, offset = lines[row - 1], escapes[row]
+        lines[row - 1] = line[:offset] + repr(line[offset:].rstrip("\r\n")) + "\n"
+    return "".join(lines).encode()
+
+
 def _source_blob(revision: str, path: PurePosixPath, names: dict[str, str]) -> _PythonSource:
     raw = _blob(revision, path)
     try:
         if path.suffix == ".ipynb":
-            raw = parse_notebook_source(raw)
+            raw = _notebook_python(parse_notebook_source(raw))
         return _python_source(raw, names)
     except (SyntaxError, ValueError, tokenize.TokenError) as exc:
         raise ValueError(f"{path}: {exc}") from exc

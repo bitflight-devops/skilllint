@@ -118,6 +118,22 @@ def test_rejects_new_import_under_existing_opening_line_suppression(repository: 
     assert "example.py:1: new or widened Ruff suppression (F401)" in result.stderr
 
 
+@pytest.mark.parametrize("prefix", ["", "f"])
+def test_rejects_wider_multiline_string_suppression(repository: Path, prefix: str) -> None:
+    source = repository / "example.py"
+    before = f'value = {prefix}"""Summary\nShort text\n"""  # noqa: E501\n'
+    source.write_text(before, encoding="utf-8")
+    base = _commit(repository, "Baseline string")
+    long_line = "The new text in this string is long. " * 6 + "End."
+    source.write_text(before.replace("Short text\n", f"Short text\n{long_line}\n"), encoding="utf-8")
+    _commit(repository, "Add a line under the closing delimiter suppression")
+
+    result = _check(repository, base)
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "example.py:4: new or widened Ruff suppression (E501)" in result.stderr
+
+
 @pytest.mark.parametrize(
     ("before", "after"),
     [
@@ -294,6 +310,30 @@ def test_checks_python_notebook_code_but_allows_markdown_examples(repository: Pa
     blocked = _check(repository, examples)
     assert blocked.returncode == 1, blocked.stdout + blocked.stderr
     assert "example.ipynb" in blocked.stdout + blocked.stderr
+
+
+def test_accepts_notebook_shell_escape_and_checks_other_rows(repository: Path) -> None:
+    notebook = repository / "example.ipynb"
+
+    def write_notebook(*source: str) -> None:
+        code = {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [], "source": source}
+        document = {"cells": [code], "metadata": {}, "nbformat": 4, "nbformat_minor": 4}
+        notebook.write_text(json.dumps(document), encoding="utf-8")
+
+    write_notebook("print(1)\n", "import os  # noqa: F401\n", "import sys\n")
+    base = _commit(repository, "Baseline notebook")
+    write_notebook("!echo \\(\n", "import os  # noqa: F401\n", "import sys\n")
+    with_shell = _commit(repository, "Add IPython shell escape")
+
+    allowed = _check(repository, base)
+    assert allowed.returncode == 0, allowed.stdout + allowed.stderr
+
+    write_notebook("!echo \\(\n", "import os  # noqa: F401\n", "import sys  # noqa: F401\n")
+    _commit(repository, "Suppress a second unused import")
+
+    blocked = _check(repository, with_shell)
+    assert blocked.returncode == 1, blocked.stdout + blocked.stderr
+    assert "example.ipynb:3: new or widened Ruff suppression (F401)" in blocked.stderr
 
 
 @pytest.mark.parametrize(
