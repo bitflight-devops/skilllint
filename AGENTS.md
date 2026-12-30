@@ -167,6 +167,12 @@ global copy goes stale and shadows the source you're editing.
   - `benchmark-plugin-violations.zip` — 200 skills and agents with fixable FM004/FM007/FM009 violations
 - `skilllint check --fix` operates **in-place**, so fix benchmarks must copy the fixture to a temp dir before each timed run
 
+## CodSpeed benchmarks
+
+- `.github/workflows/codspeed.yml` runs `scripts/bench_codspeed.py` (pytest-codspeed) in CodSpeed CPU simulation on pushes to `main` and on every PR; CodSpeed posts a report comparing the PR with `main`
+- Run locally: `uv run pytest scripts/bench_codspeed.py -o addopts= --codspeed` (`-o addopts=` drops the coverage and xdist defaults)
+- Scan benchmarks use small subsets of the fixtures above, because CPU simulation runs each benchmark much slower than native
+
 ## Vendor documentation cache (`skilllint docs`)
 
 When agents need external documentation (Claude hooks docs, Cursor rules docs, etc.), they must **not** use WebFetch or MCP URL-reading tools to pull pages into context. Fetch to disk first, then read from disk.
